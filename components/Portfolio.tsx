@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { World } from '@/game/world';
-import type { Vec2 } from '@/game/util';
+import type { TouchInput } from '@/game/util';
+import type { Telemetry } from '@/game/world';
 import { profile, projects, islets } from '@/data/portfolio';
 import Hud from './Hud';
 import Intro from './Intro';
@@ -10,7 +11,8 @@ import ProjectCard from './ProjectCard';
 import ListView from './ListView';
 import Joystick from './Joystick';
 import Loader from './Loader';
-import { panel } from './styles';
+import Instruments from './Instruments';
+import { btn, panel } from './styles';
 
 const STORE = 'energyshifter-built';
 
@@ -26,7 +28,12 @@ export default function Portfolio() {
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const signRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const worldRef = useRef<World | null>(null);
-  const joy = useRef<Vec2>({ x: 0, z: 0 });
+  const touchInput = useRef<TouchInput>({ x: 0, z: 0, boost: false });
+  const telemetryListener = useRef<((t: Telemetry) => void) | null>(null);
+  const subscribeTelemetry = useCallback((fn: (t: Telemetry) => void) => {
+    telemetryListener.current = fn;
+    return () => { telemetryListener.current = null; };
+  }, []);
 
   const [active, setActive] = useState(-1);
   const [shown, setShown] = useState(0); // card keeps its content while sliding out
@@ -59,7 +66,7 @@ export default function Portfolio() {
         signEls: signRefs.current,
         projects,
         islets,
-        joy: joy.current,
+        touch: touchInput.current,
         built: saved,
         onActive: (i: number) => {
           setActive(i);
@@ -74,6 +81,7 @@ export default function Portfolio() {
           }),
         onFirstMove: () => setIntroOpen(false),
         onJumpRequest: jumpTo,
+        onTelemetry: (tel: Telemetry) => telemetryListener.current?.(tel),
         onReady: () => setTimeout(() => setLoading(false), 300),
       });
     });
@@ -149,16 +157,26 @@ export default function Portfolio() {
           className={`fixed bottom-[18px] left-1/2 z-[5] -translate-x-1/2 whitespace-nowrap rounded-full border-[1.5px] border-ink bg-paper/85 px-3 py-1.5 text-[13px] font-medium transition-opacity duration-400 max-md:hidden
             ${introOpen ? 'opacity-0' : ''}`}
         >
-          {['W', 'A', 'S', 'D'].map((k) => (
-            <kbd key={k} className="mr-0.5 inline-block min-w-[18px] rounded border-[1.5px] border-ink bg-white px-1 text-center text-[11px] font-bold">
-              {k}
-            </kbd>
-          ))}{' '}
-          or arrow keys to sail · scroll to zoom
+          <Kbd>W</Kbd><Kbd>S</Kbd> throttle · <Kbd>A</Kbd><Kbd>D</Kbd> steer · <Kbd>Space</Kbd> boost · scroll to zoom
         </p>
       )}
 
-      {touch && <Joystick joy={joy.current} />}
+      <Instruments subscribe={subscribeTelemetry} />
+
+      {touch && <Joystick joy={touchInput.current} />}
+      {touch && (
+        <button
+          type="button"
+          aria-label="Boost"
+          className={`${btn.primary} fixed right-5 bottom-10 z-30 size-[72px] justify-center !rounded-full !p-0 text-[15px] select-none`}
+          onPointerDown={() => { touchInput.current.boost = true; }}
+          onPointerUp={() => { touchInput.current.boost = false; }}
+          onPointerCancel={() => { touchInput.current.boost = false; }}
+          onPointerLeave={() => { touchInput.current.boost = false; }}
+        >
+          Boost
+        </button>
+      )}
 
       <ListView
         open={listOpen}
@@ -171,5 +189,13 @@ export default function Portfolio() {
 
       <Loader visible={loading} />
     </>
+  );
+}
+
+function Kbd({ children }: { children: string }) {
+  return (
+    <kbd className="mr-0.5 inline-block min-w-[18px] rounded border-[1.5px] border-ink bg-white px-1 text-center text-[11px] font-bold">
+      {children}
+    </kbd>
   );
 }

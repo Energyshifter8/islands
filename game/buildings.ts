@@ -196,7 +196,7 @@ interface Crane {
 function makeCrane(h: number, w: number, d: number, accent: number): Crane {
   const group = new THREE.Group();
   const H = h + 2.5;
-  group.position.set(-(w / 2 + 1.4), 0, -(d / 2 + 0.6));
+  group.position.set(-(w / 2 + 0.9), 0, -(d / 2 + 0.3));
   const mast = part(new THREE.BoxGeometry(0.5, H, 0.5), C.steel, { outline: 0.04 });
   mast.position.y = H / 2;
   group.add(mast);
@@ -223,6 +223,8 @@ export type ConstructionState = 'idle' | 'building' | 'done';
 export class Construction {
   readonly group = new THREE.Group();
   readonly height: number;
+  /** Radius around the centre that the site needs (building, scaffold, crane) */
+  readonly footprint: number;
   progress = 0;
   state: ConstructionState = 'idle';
 
@@ -235,6 +237,8 @@ export class Construction {
   constructor(type: BuildingType, accent: number) {
     this.spec = (BUILDERS[type] ?? BUILDERS.house)(accent);
     this.height = this.spec.height;
+    const { w, d } = this.spec;
+    this.footprint = Math.max(Math.hypot(w / 2 + 0.5, d / 2 + 0.5), Math.hypot(w / 2 + 0.9, d / 2 + 0.3)) + 0.4;
     this.spec.foundation.forEach((m) => this.group.add(m));
     this.parts = this.spec.parts;
     this.parts.forEach((p) => {

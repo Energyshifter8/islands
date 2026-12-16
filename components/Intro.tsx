@@ -26,7 +26,7 @@ export default function Intro({ profile, count, open, touch, onStart, onList }: 
           <span className="block text-sea">is building something.</span>
         </h2>
         <p className="mb-4 text-[15px] leading-relaxed">
-          Each island holds one project, still under construction. Sail up to an island and watch it get built.
+          Each island holds one project, still under construction. Take the helm, sail up to an island and watch it get built.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={btn.primary} onClick={onStart}>

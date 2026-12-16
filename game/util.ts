@@ -30,3 +30,8 @@ export function angleDiff(a: number, b: number): number {
 }
 
 export const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0');
+
+/** Written by the touch joystick (x = right, z = down) and the boost button. */
+export interface TouchInput extends Vec2 {
+  boost: boolean;
+}

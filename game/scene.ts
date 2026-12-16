@@ -20,9 +20,9 @@ export function createScene(canvas: HTMLCanvasElement): SceneKit {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(C.sky);
-  scene.fog = new THREE.Fog(C.sky, 110, 230);
+  scene.fog = new THREE.Fog(C.sky, 150, 340);
 
-  const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.5, 600);
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.3, 1000);
 
   scene.add(new THREE.HemisphereLight(0xfff6e5, 0x4a7a8c, 1.5));
 

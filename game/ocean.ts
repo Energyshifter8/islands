@@ -82,7 +82,7 @@ export function createOcean(spots: Spot[]): Ocean {
         col += g * 0.18 * (1.0 - shallow);
 
         float dist = length(vW - uCam);
-        col = mix(col, uFog, smoothstep(120.0, 240.0, dist));
+        col = mix(col, uFog, smoothstep(150.0, 330.0, dist));
 
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -91,7 +91,7 @@ export function createOcean(spots: Spot[]): Ocean {
     `,
   });
 
-  const geo = new THREE.PlaneGeometry(900, 900);
+  const geo = new THREE.PlaneGeometry(1400, 1400);
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, material);
 

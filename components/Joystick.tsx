@@ -1,12 +1,13 @@
 'use client';
 
 import { useRef, type PointerEvent } from 'react';
-import type { Vec2 } from '@/game/util';
+import type { TouchInput } from '@/game/util';
 
 const RADIUS = 42;
 
 // Touch joystick. Writes a direction into `joy` ({ x, z }), which the 3D world reads every frame.
-export default function Joystick({ joy }: { joy: Vec2 }) {
+/** Up = full ahead, sideways = steer. */
+export default function Joystick({ joy }: { joy: TouchInput }) {
   const baseRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
