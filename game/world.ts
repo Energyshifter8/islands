@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { IsletSpec, Project } from '@/types/portfolio';
 import { createScene } from './scene';
 import { createOcean } from './ocean';
-import { createIsland, createIslet, ISLAND_TOP, TERRACE_H, type Island } from './islands';
+import { createIsland, createIslet, SITE_Y, type Island } from './islands';
 import { createBoat, KNOTS, type Boat, type Controls } from './boat';
 import { createBursts } from './effects';
 import { createMinimap } from './minimap';
@@ -57,8 +57,14 @@ export interface World {
 
 declare global {
   interface Window {
+    /** Stops the world that is currently running, if any (guards against duplicates after hot reload) */
+    __stopIslandsWorld?: () => void;
     /** Local-development test hook */
-    __islands?: { boat: Boat; islands: Island[]; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void };
+    __islands?: {
+      boat: Boat; islands: Island[]; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void;
+      scene: THREE.Scene; renderer: THREE.WebGLRenderer; ocean: THREE.Mesh;
+      debug: () => unknown;
+    };
   }
 }
 
@@ -82,6 +88,8 @@ export function createWorld({
   onTelemetry,
   onReady,
 }: WorldOptions): World {
+  // Only one world may run at a time: stop a leftover one (e.g. after a hot reload).
+  window.__stopIslandsWorld?.();
   const built = new Set<string>(builtInit);
   const { renderer, scene, camera, followSun, dispose: disposeScene } = createScene(canvas);
 
@@ -111,11 +119,12 @@ export function createWorld({
   let camYaw = boat.heading;
   let zoom = 1;
   let lookAhead = 6;
+  let pullBack = 1; // >1 on phones while a project card is open, so tall buildings fit
 
   function cameraGoal(out: THREE.Vector3, yaw: number) {
     const narrow = window.innerWidth < 720;
-    const dist = (15 + Math.min(boat.speed, 24) * 0.22) * zoom * (narrow ? 1.35 : 1);
-    const height = (6.2 + Math.min(boat.speed, 24) * 0.05) * zoom * (narrow ? 1.25 : 1);
+    const dist = (15 + Math.min(boat.speed, 24) * 0.22) * zoom * (narrow ? 1.35 : 1) * pullBack;
+    const height = (6.2 + Math.min(boat.speed, 24) * 0.05) * zoom * (narrow ? 1.25 : 1) * pullBack * pullBack;
     return out.set(boat.position.x - Math.sin(yaw) * dist, height, boat.position.z - Math.cos(yaw) * dist);
   }
   function lookGoal(out: THREE.Vector3) {
@@ -233,7 +242,7 @@ export function createWorld({
       if (!wasDone && isl.site.state === 'done' && !built.has(isl.project.id)) {
         built.add(isl.project.id);
         onBuilt?.(isl.project.id);
-        bursts.fire(new THREE.Vector3(isl.x, ISLAND_TOP + TERRACE_H + isl.site.height, isl.z));
+        bursts.fire(new THREE.Vector3(isl.x, SITE_Y + isl.site.height, isl.z));
       }
     }
     if (active >= 0) {
@@ -247,6 +256,7 @@ export function createWorld({
     // the bottom of the screen, look a little behind the boat so it sits higher.
     const narrow = window.innerWidth < 720;
     lookAhead += ((narrow && active >= 0 ? -5 : 6) - lookAhead) * (1 - Math.exp(-dt * 2));
+    pullBack += ((narrow && active >= 0 ? 1.3 : 1) - pullBack) * (1 - Math.exp(-dt * 2));
     camYaw += angleDiff(camYaw, boat.heading) * (1 - Math.exp(-dt * 2.2));
     cameraGoal(goal, camYaw);
     camPos.lerp(goal, 1 - Math.exp(-dt * 5));
@@ -295,6 +305,7 @@ export function createWorld({
       keys.clear();
     },
     destroy() {
+      if (window.__stopIslandsWorld === api.destroy) window.__stopIslandsWorld = undefined;
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -305,10 +316,13 @@ export function createWorld({
     },
   };
 
+  window.__stopIslandsWorld = api.destroy;
+
   // Test hook for local development only.
   if (process.env.NODE_ENV !== 'production') {
     window.__islands = {
-      boat, islands, jumpTo: api.jumpTo,
+      boat, islands, jumpTo: api.jumpTo, scene, renderer, ocean: ocean.mesh,
+      debug: () => ({ keys: [...keys], controls: { ...controls }, touch: { ...touch }, paused }),
       press: (key, down) => (down ? keys.add(key) : keys.delete(key)),
     };
   }

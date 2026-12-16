@@ -11,7 +11,7 @@ const BOOST_THRUST = 22;
 const DRAG = 0.85;          // top speed ≈ THRUST / DRAG ≈ 16
 const GRIP = 2.0;           // how fast sideways sliding dies out (lower = more drift)
 const TURN = 1.9;           // max turn rate at speed (rad/s)
-const WORLD_RADIUS = 85;
+const WORLD_RADIUS = 115;
 export const KNOTS = 1.6;   // display factor: units/s → knots
 
 export interface Collider {

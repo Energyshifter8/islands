@@ -86,11 +86,14 @@ export function createScenery(scene: THREE.Scene, islands: Island[]): Scenery {
   // Buoys mark the way in to each island's pier: red on one side, green on the other.
   const buoys: { g: THREE.Group; phase: number; y: number }[] = [];
   for (const isl of islands) {
-    const ax = Math.cos(Math.atan2(-isl.z, -isl.x)), az = Math.sin(Math.atan2(-isl.z, -isl.x));
-    const d = isl.r * 1.34 + 11;
+    // direction from the island out along its pier
+    const ax = isl.dockPoint.x - isl.x, az = isl.dockPoint.z - isl.z;
+    const len = Math.hypot(ax, az);
+    const ux = ax / len, uz = az / len;
+    const d = len + 7;
     for (const side of [-1, 1]) {
       const g = makeBuoy(side < 0 ? 0xd94a4a : 0x2fae7a);
-      g.position.set(isl.x + ax * d - az * side * 4.5, 0, isl.z + az * d + ax * side * 4.5);
+      g.position.set(isl.x + ux * d - uz * side * 4.5, 0, isl.z + uz * d + ux * side * 4.5);
       scene.add(g);
       buoys.push({ g, phase: rand() * 6.28, y: 0 });
     }

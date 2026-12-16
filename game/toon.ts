@@ -69,3 +69,10 @@ export function part(
   if (t) outline(m, t);
   return m;
 }
+
+let vertexColorMat: THREE.MeshToonMaterial | undefined;
+/** Cel-shaded material that takes its colours from the geometry's `color` attribute. */
+export function toonVertexColors(): THREE.MeshToonMaterial {
+  vertexColorMat ??= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: getGradient() });
+  return vertexColorMat;
+}

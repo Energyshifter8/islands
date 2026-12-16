@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { C } from './palette';
+import { SHORE } from './islands';
+
+const MAX = 16;
 
 export interface Spot {
   x: number;
@@ -12,22 +15,26 @@ export interface Ocean {
   update: (t: number, camPos: THREE.Vector3, center: THREE.Vector3) => void;
 }
 
-const MAX = 16;
-
-/** Toon sea. Water is lighter near islands, with foam rings rolling off the shore. */
+/**
+ * Map-style sea: water gets lighter near the islands, white contour lines ring
+ * each shore and meander across open water, foam laps the beaches and little
+ * star-shaped glints twinkle on the surface.
+ */
 export function createOcean(spots: Spot[]): Ocean {
   const list: THREE.Vector3[] = [];
   for (let i = 0; i < MAX; i++) {
     const s = spots[i];
-    list.push(s ? new THREE.Vector3(s.x, s.z, s.r) : new THREE.Vector3(1e4, 1e4, 0));
+    list.push(s ? new THREE.Vector3(s.x, s.z, s.r * SHORE) : new THREE.Vector3(1e4, 1e4, 0));
   }
 
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uIslands: { value: list },
-      uDeep: { value: new THREE.Color(C.deep) },
-      uShallow: { value: new THREE.Color(C.shallow) },
+      uDeep: { value: new THREE.Color(0x1c5f97) },
+      uMid: { value: new THREE.Color(0x2d8fc2) },
+      uShallow: { value: new THREE.Color(0x76dcd2) },
+      uLine: { value: new THREE.Color(0xe9fbff) },
       uFoam: { value: new THREE.Color(C.foam) },
       uFog: { value: new THREE.Color(C.sky) },
       uCam: { value: new THREE.Vector3() },
@@ -43,7 +50,7 @@ export function createOcean(spots: Spot[]): Ocean {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uIslands[${MAX}];
-      uniform vec3 uDeep, uShallow, uFoam, uFog, uCam;
+      uniform vec3 uDeep, uMid, uShallow, uLine, uFoam, uFog, uCam;
       varying vec3 vW;
 
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -53,33 +60,61 @@ export function createOcean(spots: Spot[]): Ocean {
         return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x),
                    mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
       }
+      float fbm(vec2 p) {
+        float v = 0.0, a = 0.5;
+        for (int i = 0; i < 3; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+        return v;
+      }
+      // thin anti-aliased line wherever x crosses a whole number
+      float isoLine(float x, float widthPx) {
+        float fw = max(fwidth(x), 1e-4);
+        float g = abs(fract(x - 0.5) - 0.5) / fw;
+        return (1.0 - smoothstep(widthPx * 0.5, widthPx * 0.5 + 1.0, g)) * (1.0 - smoothstep(0.18, 0.45, fw));
+      }
 
       void main() {
         vec2 p = vW.xz;
+
+        // distance to the nearest shoreline (slightly ragged)
         float d = 1e4;
         for (int i = 0; i < ${MAX}; i++) {
           vec3 s = uIslands[i];
-          float wob = noise(p * 0.35 + float(i) * 7.0) * 0.9;
-          d = min(d, length(p - s.xy) - s.z * 1.2 - wob);
+          d = min(d, length(p - s.xy) - s.z);
         }
+        d -= (noise(p * 0.45) - 0.5) * 0.7;
 
-        float shallow = 1.0 - smoothstep(0.0, 15.0, d);
-        vec3 col = mix(uDeep, uShallow, shallow * shallow);
+        // water colour by depth
+        float shallow = 1.0 - smoothstep(0.0, 8.0, d);
+        float mid = 1.0 - smoothstep(4.0, 34.0, d);
+        vec3 col = mix(uDeep, uMid, mid);
+        col = mix(col, uShallow, shallow * shallow * 0.9 + shallow * 0.1);
 
-        // slow drifting light patches on open water
-        float n = noise(p * 0.05 + vec2(uTime * 0.03, uTime * 0.02));
-        float n2 = noise(p * 0.18 - vec2(uTime * 0.05, 0.0));
-        col += (n * 0.6 + n2 * 0.4 - 0.5) * 0.08 * (1.0 - shallow);
+        // contour lines: the shore distance, bent by slow noise so lines wander
+        vec2 drift = vec2(uTime * 0.012, -uTime * 0.009);
+        float warp = fbm(p * 0.028 + drift) * 15.0 + noise(p * 0.09 - drift * 2.0) * 2.5;
+        float depth = d * mix(1.0, 0.55, smoothstep(5.0, 40.0, d)) + warp * smoothstep(0.0, 12.0, d);
+        float lines = isoLine(depth / 2.4, 1.3);
+        // a second, fainter set halfway between in the shallows
+        lines += isoLine(depth / 2.4 + 0.5, 0.9) * 0.45 * shallow;
+        float lineAlpha = mix(0.38, 0.75, shallow);
+        col = mix(col, uLine, clamp(lines, 0.0, 1.0) * lineAlpha);
 
-        // shore waves rolling outward + contact foam
-        float ring = sin(d * 2.0 - uTime * 2.2 + n2 * 2.0);
-        float foam = smoothstep(0.7, 0.95, ring) * (1.0 - smoothstep(0.0, 6.0, d));
-        foam += 1.0 - smoothstep(0.0, 0.7, d + 0.25);
-        col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.85);
+        // surf: thin lines rolling out from the beach
+        float surf = isoLine((d - uTime * 0.55) / 1.6, 1.6) * (1.0 - smoothstep(0.5, 5.0, d));
+        col = mix(col, uFoam, surf * 0.8);
+        // foam lapping the sand
+        float lap = d - 0.35 - (noise(p * 0.9 + vec2(uTime * 0.4, 0.0)) - 0.5) * 0.9 - sin(uTime * 1.6) * 0.15;
+        col = mix(col, uFoam, (1.0 - smoothstep(0.0, 0.45, lap)) * 0.95);
 
-        // glints
-        float g = step(0.985, noise(p * 1.6 + vec2(uTime * 0.7, -uTime * 0.4)));
-        col += g * 0.18 * (1.0 - shallow);
+        // four-pointed glints that twinkle
+        float cellSize = 5.5;
+        vec2 cell = floor(p / cellSize);
+        vec2 c = (cell + 0.2 + vec2(hash(cell), hash(cell + 17.3)) * 0.6) * cellSize;
+        vec2 q = p - c;
+        float twinkle = pow(0.5 + 0.5 * sin(uTime * 2.2 + hash(cell + 3.1) * 40.0), 8.0);
+        float star = max(0.0, 1.0 - abs(q.x * q.y) * 30.0 - length(q) * 1.5);
+        star *= step(0.5, hash(cell + 9.7)) * twinkle * (1.0 - smoothstep(0.04, 0.12, fwidth(p.x)));
+        col = mix(col, vec3(1.0), clamp(star * 1.6, 0.0, 1.0));
 
         float dist = length(vW - uCam);
         col = mix(col, uFog, smoothstep(150.0, 330.0, dist));
