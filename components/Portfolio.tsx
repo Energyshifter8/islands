@@ -1,0 +1,175 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { World } from '@/game/world';
+import type { Vec2 } from '@/game/util';
+import { profile, projects, islets } from '@/data/portfolio';
+import Hud from './Hud';
+import Intro from './Intro';
+import ProjectCard from './ProjectCard';
+import ListView from './ListView';
+import Joystick from './Joystick';
+import Loader from './Loader';
+import { panel } from './styles';
+
+const STORE = 'energyshifter-built';
+
+function loadBuilt(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(STORE) || '[]')); } catch { return new Set(); }
+}
+function saveBuilt(set: ReadonlySet<string>) {
+  try { localStorage.setItem(STORE, JSON.stringify([...set])); } catch { /* private mode */ }
+}
+
+export default function Portfolio() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const minimapRef = useRef<HTMLCanvasElement>(null);
+  const signRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const worldRef = useRef<World | null>(null);
+  const joy = useRef<Vec2>({ x: 0, z: 0 });
+
+  const [active, setActive] = useState(-1);
+  const [shown, setShown] = useState(0); // card keeps its content while sliding out
+  const [progress, setProgress] = useState(0);
+  const [built, setBuilt] = useState<ReadonlySet<string>>(() => new Set());
+  const [listOpen, setListOpen] = useState(false);
+  const [introOpen, setIntroOpen] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [touch, setTouch] = useState(false);
+
+  const jumpTo = useCallback((i: number) => {
+    worldRef.current?.jumpTo(i);
+    setListOpen(false);
+    setIntroOpen(false);
+  }, []);
+
+  // Start the 3D world once, in the browser only.
+  useEffect(() => {
+    setTouch(window.matchMedia('(pointer: coarse)').matches);
+    const saved = loadBuilt();
+    setBuilt(saved);
+
+    let cancelled = false;
+    import('@/game/world').then(({ createWorld }) => {
+      const canvas = canvasRef.current, minimapCanvas = minimapRef.current;
+      if (cancelled || !canvas || !minimapCanvas) return;
+      worldRef.current = createWorld({
+        canvas,
+        minimapCanvas,
+        signEls: signRefs.current,
+        projects,
+        islets,
+        joy: joy.current,
+        built: saved,
+        onActive: (i: number) => {
+          setActive(i);
+          if (i >= 0) setShown(i);
+        },
+        onProgress: setProgress,
+        onBuilt: (id: string) =>
+          setBuilt((prev) => {
+            const next = new Set(prev).add(id);
+            saveBuilt(next);
+            return next;
+          }),
+        onFirstMove: () => setIntroOpen(false),
+        onJumpRequest: jumpTo,
+        onReady: () => setTimeout(() => setLoading(false), 300),
+      });
+    });
+    return () => {
+      cancelled = true;
+      worldRef.current?.destroy();
+      worldRef.current = null;
+    };
+  }, [jumpTo]);
+
+  useEffect(() => {
+    worldRef.current?.setPaused(listOpen);
+  }, [listOpen]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setListOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const builtCount = projects.filter((p) => built.has(p.id)).length;
+
+  return (
+    <>
+      <canvas ref={canvasRef} aria-hidden="true" className="fixed inset-0 block size-full touch-none" />
+
+      {/* Name signs that float over each island (positioned by the 3D world every frame) */}
+      <div className="pointer-events-none fixed inset-0 z-[5]">
+        {projects.map((p, i) => (
+          <button
+            key={p.id}
+            ref={(el) => { signRefs.current[i] = el; }}
+            type="button"
+            tabIndex={-1}
+            onClick={() => jumpTo(i)}
+            className="invisible pointer-events-auto absolute top-0 left-0 flex cursor-pointer items-center gap-[7px] whitespace-nowrap rounded-[9px] border-2 border-ink bg-paper px-[11px] py-[5px] text-sm font-semibold shadow-hard-sm
+              after:absolute after:top-full after:left-1/2 after:-ml-px after:h-2.5 after:w-0.5 after:bg-ink after:content-['']"
+          >
+            <span
+              className={`size-3 border-[1.5px] border-ink ${built.has(p.id) ? 'rounded-full bg-done' : 'tape-dot rounded-[3px]'}`}
+            />
+            {p.title}
+          </button>
+        ))}
+      </div>
+
+      <Hud profile={profile} builtCount={builtCount} total={projects.length} onOpenList={() => setListOpen(true)} />
+
+      <Intro
+        profile={profile}
+        count={projects.length}
+        open={introOpen}
+        touch={touch}
+        onStart={() => setIntroOpen(false)}
+        onList={() => { setIntroOpen(false); setListOpen(true); }}
+      />
+
+      <ProjectCard project={projects[shown]} index={shown} open={active >= 0} progress={progress} touch={touch} />
+
+      <div
+        style={{ background: 'color-mix(in srgb, var(--color-shallow) 55%, var(--color-paper))' }}
+        className={`${panel} fixed right-5 bottom-5 z-10 flex flex-col items-center gap-0.5 px-2 pt-2 pb-1.5
+          max-md:top-16 max-md:right-3 max-md:bottom-auto max-md:p-[5px]`}
+      >
+        <canvas ref={minimapRef} aria-label="Map: click an island to sail there" className="block size-40 max-md:size-24" />
+        <span className="text-[11px] font-semibold opacity-75 max-md:hidden">Map · click to jump</span>
+      </div>
+
+      {!touch && (
+        <p
+          className={`fixed bottom-[18px] left-1/2 z-[5] -translate-x-1/2 whitespace-nowrap rounded-full border-[1.5px] border-ink bg-paper/85 px-3 py-1.5 text-[13px] font-medium transition-opacity duration-400 max-md:hidden
+            ${introOpen ? 'opacity-0' : ''}`}
+        >
+          {['W', 'A', 'S', 'D'].map((k) => (
+            <kbd key={k} className="mr-0.5 inline-block min-w-[18px] rounded border-[1.5px] border-ink bg-white px-1 text-center text-[11px] font-bold">
+              {k}
+            </kbd>
+          ))}{' '}
+          or arrow keys to sail · scroll to zoom
+        </p>
+      )}
+
+      {touch && <Joystick joy={joy.current} />}
+
+      <ListView
+        open={listOpen}
+        profile={profile}
+        projects={projects}
+        built={built}
+        onClose={() => setListOpen(false)}
+        onJump={jumpTo}
+      />
+
+      <Loader visible={loading} />
+    </>
+  );
+}

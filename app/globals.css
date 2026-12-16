@@ -1,0 +1,46 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink: #23263a;
+  --color-paper: #fffaf0;
+  --color-hazard: #ffc83d;
+  --color-sea: #1b6f86;
+  --color-shallow: #6fd3c4;
+  --color-sky: #bfe5ee;
+  --color-done: #4fbf7a;
+
+  --font-sans: 'Fredoka Variable', ui-rounded, system-ui, sans-serif;
+
+  --shadow-hard: 0 5px 0 var(--color-ink);
+  --shadow-hard-md: 0 4px 0 var(--color-ink);
+  --shadow-hard-sm: 0 3px 0 var(--color-ink);
+  --shadow-hard-xs: 0 1px 0 var(--color-ink);
+
+  --animate-drop: drop 1.6s infinite both;
+  @keyframes drop {
+    0% { transform: translateY(-40px); opacity: 0; }
+    25%, 80% { transform: none; opacity: 1; }
+    100% { opacity: 0; }
+  }
+}
+
+/* Black-and-yellow construction tape */
+@utility tape {
+  height: 12px;
+  background: repeating-linear-gradient(-45deg, var(--color-hazard) 0 10px, var(--color-ink) 10px 20px);
+  border-bottom: 2px solid var(--color-ink);
+}
+@utility tape-dot {
+  background: repeating-linear-gradient(-45deg, var(--color-hazard) 0 3px, var(--color-ink) 3px 5px);
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--color-sky);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation: none !important; }
+}
