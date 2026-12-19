@@ -111,7 +111,7 @@ export function createWorld({
   // Only one world may run at a time: stop a leftover one (e.g. after a hot reload).
   window.__stopIslandsWorld?.();
   const built = new Set<string>(builtInit);
-  const { renderer, scene, camera, followSun, dispose: disposeScene } = createScene(canvas);
+  const { renderer, scene, camera, followSun, lowerQuality, dispose: disposeScene } = createScene(canvas);
 
   const islands = projects.map((p, i) => createIsland(p, i));
   islands.forEach((isl) => {
@@ -224,8 +224,10 @@ export function createWorld({
 
   // ── signs over the islands (fade with distance) ──
   const v = new THREE.Vector3();
+  const signHalfW: number[] = [];
   function updateSigns() {
     const w = window.innerWidth, h = window.innerHeight;
+    const map = minimapCanvas.getBoundingClientRect();
     islands.forEach((isl, i) => {
       const el = signEls[i];
       if (!el) return;
@@ -238,14 +240,22 @@ export function createWorld({
       }
       const sy = (-v.y * 0.5 + 0.5) * h;
       // fade out under the top bar instead of overlapping it
-      const fade = opacity * clamp((sy - 80) / 50, 0, 1);
+      let sx = (v.x * 0.5 + 0.5) * w;
+      // …and slide out from under the minimap (signs are anchored bottom-centre, ~53 px tall)
+      const half = (signHalfW[i] ||= el.offsetWidth / 2);
+      let blocked = false;
+      if (sy > map.top && sy - 53 < map.bottom && sx + half > map.left - 6 && sx - half < map.right) {
+        sx = map.left - 6 - half;
+        blocked = sx - half < 6; // no room beside it on a narrow screen
+      }
+      const fade = blocked ? 0 : opacity * clamp((sy - 80) / 50, 0, 1);
       if (fade <= 0) {
         el.style.visibility = 'hidden';
         return;
       }
       el.style.visibility = 'visible';
       el.style.opacity = String(fade);
-      el.style.transform = `translate(${(v.x * 0.5 + 0.5) * w}px, ${sy}px) translate(-50%, -100%)`;
+      el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
     });
   }
 
@@ -344,7 +354,19 @@ export function createWorld({
     emitShore();
   }
 
+  // If the device can't keep up (under ~25 FPS for a few seconds), render fewer pixels.
+  let slowFor = 0, qualityDropped = false;
+  function watchSpeed(rawMs: number) {
+    if (qualityDropped || rawMs > 250) return; // > 250 ms: tab was hidden, not slow
+    slowFor = rawMs > 40 ? slowFor + rawMs / 1000 : Math.max(0, slowFor - rawMs / 1000);
+    if (slowFor > 3) {
+      lowerQuality();
+      qualityDropped = true;
+    }
+  }
+
   function frame(now: number) {
+    watchSpeed(now - last);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     t += dt;

@@ -7,12 +7,16 @@ export interface SceneKit {
   camera: THREE.PerspectiveCamera;
   /** Keep the shadow-casting sun centred on a point */
   followSun: (p: THREE.Vector3) => void;
+  /** Drop to 1× pixel density; false if already there */
+  lowerQuality: () => boolean;
   dispose: () => void;
 }
 
 export function createScene(canvas: HTMLCanvasElement): SceneKit {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Phones and tablets: small screens, weaker GPUs. 1.5× density still looks sharp in this flat style.
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1.5 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -28,7 +32,7 @@ export function createScene(canvas: HTMLCanvasElement): SceneKit {
 
   const sun = new THREE.DirectionalLight(0xfff0d6, 2.3);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(touch ? 1024 : 2048, touch ? 1024 : 2048);
   const sc = sun.shadow.camera;
   sc.left = -60; sc.right = 60; sc.top = 60; sc.bottom = -60;
   sc.near = 1; sc.far = 230;
@@ -49,6 +53,14 @@ export function createScene(canvas: HTMLCanvasElement): SceneKit {
   }
   window.addEventListener('resize', onResize);
 
+  /** Drop to 1× pixel density (when frames are slow). Returns false if already there. */
+  function lowerQuality(): boolean {
+    if (renderer.getPixelRatio() <= 1) return false;
+    renderer.setPixelRatio(1);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    return true;
+  }
+
   function dispose() {
     window.removeEventListener('resize', onResize);
     scene.traverse((o) => {
@@ -57,5 +69,5 @@ export function createScene(canvas: HTMLCanvasElement): SceneKit {
     renderer.dispose();
   }
 
-  return { renderer, scene, camera, followSun, dispose };
+  return { renderer, scene, camera, followSun, lowerQuality, dispose };
 }

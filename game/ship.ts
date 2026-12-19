@@ -3,6 +3,7 @@ import { C } from './palette';
 import { part, outline, toon, toonVertexColors } from './toon';
 import { angleDiff, clamp } from './util';
 import { createWake } from './wake';
+import { mergeStatic } from './merge';
 
 // ── size ─────────────────────────────────────────────────────────
 // The ship is about 2.5x the old motorboat. Forward is +z, the waterline is y = 0.
@@ -512,6 +513,9 @@ export function createShip(scene: THREE.Scene): Ship {
   }
   plankPivot.add(plankBoard);
   body.add(plankPivot);
+
+  // Bake everything that doesn't move on its own into a few meshes (saves ~350 draw calls).
+  mergeStatic(body, [...sails, flagPivot, pennantPivot, figurehead.rays, plankPivot]);
   const plankDown = new THREE.Quaternion();
   const plankLocal = new THREE.Vector3();
   let plankAmount = 0, plankWant = 0, plankLen = 2;

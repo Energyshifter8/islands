@@ -5,6 +5,7 @@ import { angleDiff, rng } from './util';
 import { DECK_MIDDLE, DECK_SPOTS, PLANK_STEP, PLANK_TOP, type Ship } from './ship';
 import type { Island, Wander } from './islands';
 import { bridgeHeight } from './sakura';
+import { mergeStatic } from './merge';
 
 const WALK = 2.6;   // units/s along routes
 const STROLL = 1.5; // units/s while wandering ashore
@@ -142,7 +143,15 @@ function makeSailor(look: Look): Pick<Member, 'root' | 'legs' | 'arms' | 'head'>
       break;
   }
   body.add(head);
-  root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+  // Only the bigger parts cast shadows (eyes, hands and outlines don't show in the shadow
+  // anyway), and the head with its face and hat is baked into a few meshes: fewer draw calls.
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.computeBoundingSphere();
+    const isOutline = (o.material as THREE.Material).side === THREE.BackSide;
+    o.castShadow = !isOutline && o.geometry.boundingSphere!.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) > 0.15;
+  });
+  mergeStatic(head);
   return { root, legs, arms, head };
 }
 
