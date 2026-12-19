@@ -15,7 +15,7 @@ export const RIM = 1.3;
 /** Deck surface the crew stand on (local y) */
 export const DECK_Y = RIM - 0.08;
 /** From the centre to the bowsprit tip: how much room the ship needs in front */
-export const BOW_REACH = 6.2;
+export const BOW_REACH = 6.4;
 /** Six places on deck where the crew stand (local x, z), kept clear of masts, wheel and cargo */
 export const DECK_SPOTS: readonly THREE.Vector3[] = [
   [-0.95, 2.5], [0.95, 2.5], [-1.45, 0.4], [1.45, 0.4], [-1.35, -1.25], [1.35, -1.25],
@@ -206,26 +206,106 @@ function jib(a: [number, number], b: [number, number], c: [number, number]): THR
   return part(geo, CREAM, { outline: 0.03, receive: false });
 }
 
-/** The ship's emblem: a gold sun with long and short rays and a red heart. */
-function sunEmblem(): THREE.Group {
-  const g = new THREE.Group();
-  const disc = part(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 20), GOLD, { outline: 0.03, emissive: 0x4a2c00 });
-  disc.rotation.x = Math.PI / 2;
-  const core = part(new THREE.CylinderGeometry(0.26, 0.26, 0.16, 18), SUN_CORE, { outline: 0.02, emissive: 0x3a1800 });
-  core.rotation.x = Math.PI / 2;
-  const heart = part(new THREE.SphereGeometry(0.11, 10, 8), ACCENT, { outline: 0.02 });
-  heart.position.z = 0.1;
-  g.add(disc, core, heart);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
+/**
+ * Figurehead: a big, round, cheerful sun face on the bow, with a slowly
+ * turning crown of long gold and short orange rays.
+ */
+function sunFigurehead(): { group: THREE.Group; rays: THREE.Group } {
+  const group = new THREE.Group();
+  const rays = new THREE.Group();
+  rays.position.z = -0.06;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
     const long = i % 2 === 0;
-    const ray = part(new THREE.ConeGeometry(long ? 0.12 : 0.09, long ? 0.38 : 0.24, 4), GOLD, { outline: 0.02, emissive: 0x4a2c00 });
-    const r = 0.42 + (long ? 0.19 : 0.12);
+    const ray = part(new THREE.ConeGeometry(long ? 0.2 : 0.15, long ? 0.55 : 0.36, 4), long ? GOLD : SUN_CORE, { outline: 0.03, emissive: 0x4a2c00 });
+    const r = long ? 1.2 : 1.1;
     ray.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
     ray.rotation.z = a - Math.PI / 2;
-    g.add(ray);
+    rays.add(ray);
   }
-  return g;
+  const disc = part(new THREE.CylinderGeometry(1, 1, 0.34, 28), GOLD, { outline: 0.05, emissive: 0x4a2c00 });
+  disc.rotation.x = Math.PI / 2;
+  const face = part(new THREE.CylinderGeometry(0.8, 0.8, 0.06, 28), 0xffdf7a, { outline: 0, emissive: 0x4a3000 });
+  face.rotation.x = Math.PI / 2;
+  face.position.z = 0.18;
+  group.add(rays, disc, face);
+  for (const s of [-1, 1]) {
+    const eye = part(new THREE.SphereGeometry(0.1, 10, 8), C.dark, { outline: 0 });
+    eye.scale.set(1, 1.45, 0.5);
+    eye.position.set(s * 0.3, 0.17, 0.22);
+    const sparkle = part(new THREE.SphereGeometry(0.035, 6, 4), 0xffffff, { outline: 0 });
+    sparkle.position.set(s * 0.3 - 0.03, 0.24, 0.27);
+    const cheek = part(new THREE.SphereGeometry(0.15, 10, 8), 0xff8a8a, { outline: 0 });
+    cheek.scale.set(1, 0.7, 0.35);
+    cheek.position.set(s * 0.53, -0.1, 0.21);
+    group.add(eye, sparkle, cheek);
+  }
+  const smile = part(new THREE.TorusGeometry(0.3, 0.05, 6, 18, Math.PI), C.dark, { outline: 0 });
+  smile.rotation.z = Math.PI; // the arc's open side up: a smile
+  smile.position.set(0, -0.06, 0.22);
+  const neck = part(new THREE.CylinderGeometry(0.26, 0.32, 0.9, 10), RAIL, { outline: 0.03 });
+  neck.rotation.x = Math.PI / 2;
+  neck.position.z = -0.55;
+  group.add(smile, neck);
+  return { group, rays };
+}
+
+// ── club flag ────────────────────────────────────────────────────
+const FLAG_W = 2.7;
+const FLAG_H = 2.42; // the logo is 1024 × 917
+const FLAG_LOGO = '/syscotech-logo.png';
+
+/**
+ * Big flag with the Syscotech club logo, hoisted at the main masthead and
+ * streaming toward the stern. The cloth waves (vertices move every frame) and
+ * the logo reads the right way round from both sides of the ship.
+ */
+function logoFlag(): { mesh: THREE.Mesh; wave: (t: number, sf: number) => void } {
+  const geo = new THREE.PlaneGeometry(FLAG_W, FLAG_H, 18, 10);
+  geo.translate(-FLAG_W / 2, 0, 0); // hoist edge at x = 0
+  geo.rotateY(-Math.PI / 2);        // now in the y/z plane, flying toward -z
+  // The front face (toward -x) shows the logo as drawn; the shader below
+  // un-mirrors it on the back face.
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const base = Float32Array.from(pos.array as Float32Array);
+
+  const tex = new THREE.TextureLoader().load(FLAG_LOGO);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const mat = toon(0xffffff).clone();
+  mat.map = tex;
+  mat.emissiveMap = tex; // keep the logo's colours bright even on the shaded side
+  mat.emissive = new THREE.Color(0xffffff);
+  mat.emissiveIntensity = 0.45;
+  mat.side = THREE.DoubleSide;
+  mat.onBeforeCompile = (shader) => {
+    const flip = (chunk: string) =>
+      chunk.replace('texture2D( map, vMapUv )', 'texture2D( map, flagUv( vMapUv ) )')
+        .replace('texture2D( emissiveMap, vEmissiveMapUv )', 'texture2D( emissiveMap, flagUv( vEmissiveMapUv ) )');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvec2 flagUv( vec2 uv ) { return gl_FrontFacing ? uv : vec2( 1.0 - uv.x, uv.y ); }')
+      .replace('#include <map_fragment>', flip(THREE.ShaderChunk.map_fragment))
+      .replace('#include <emissivemap_fragment>', flip(THREE.ShaderChunk.emissivemap_fragment));
+  };
+  mat.customProgramCacheKey = () => 'logo-flag';
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+
+  function wave(t: number, sf: number) {
+    const speed = 5 + sf * 6, amp = 0.16 + sf * 0.12, droop = 0.35 * (1 - Math.min(1, sf));
+    for (let i = 0; i < pos.count; i++) {
+      const y = base[i * 3 + 1], z = base[i * 3 + 2];
+      const d = Math.max(0, -z / FLAG_W); // 0 at the mast, 1 at the free end (z can be +1e-16 at the mast)
+      const k = Math.pow(d, 1.2);
+      const x = (Math.sin(d * 5.5 - t * speed + y * 0.6) * amp + Math.sin(d * 9 - t * speed * 1.7) * amp * 0.3) * k;
+      pos.setXYZ(i, x, y - droop * d * d * (0.5 + y / FLAG_H), z * (1 - 0.04 * k));
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+  wave(0, 0);
+  return { mesh, wave };
 }
 
 function shipWheel(): THREE.Group {
@@ -333,7 +413,7 @@ export function createShip(scene: THREE.Scene): Ship {
 
   // ── masts, yards, sails, lookout nest ──
   const FORE_Z = 1.5, MAIN_Z = -0.9;
-  const FORE_TOP = 8.4, MAIN_TOP = 10.6;
+  const FORE_TOP = 8.4, MAIN_TOP = 12.4; // main mast is tall enough to fly the big club flag
   const foreMast = part(new THREE.CylinderGeometry(0.12, 0.17, FORE_TOP - DECK_Y, 8), RAIL, { outline: 0.03 });
   foreMast.position.set(0, (FORE_TOP + DECK_Y) / 2, FORE_Z);
   const mainMast = part(new THREE.CylinderGeometry(0.13, 0.19, MAIN_TOP - DECK_Y, 8), RAIL, { outline: 0.03 });
@@ -360,12 +440,14 @@ export function createShip(scene: THREE.Scene): Ship {
   nestRim.position.set(0, 9.55, MAIN_Z);
   body.add(nest, nestRim);
 
-  // Flag on the main mast, pennant on the fore mast
+  // Club flag at the main masthead, pennant on the fore mast
   const flagPivot = new THREE.Group();
-  flagPivot.position.set(0, MAIN_TOP - 0.15, MAIN_Z);
-  const flag = part(new THREE.BoxGeometry(0.04, 0.6, 1.0), ACCENT, { outline: 0.02 });
-  flag.position.z = -0.5;
-  flagPivot.add(flag);
+  flagPivot.position.set(0, MAIN_TOP - 0.12 - FLAG_H / 2, MAIN_Z - 0.16);
+  const clubFlag = logoFlag();
+  flagPivot.add(clubFlag.mesh);
+  const truck = part(new THREE.SphereGeometry(0.16, 10, 8), GOLD, { outline: 0.02 });
+  truck.position.set(0, MAIN_TOP + 0.08, MAIN_Z);
+  body.add(truck);
   const pennantPivot = new THREE.Group();
   pennantPivot.position.set(0, FORE_TOP - 0.1, FORE_Z);
   const pennant = part(new THREE.ConeGeometry(0.16, 0.9, 4), CREAM, { outline: 0.02 });
@@ -375,18 +457,23 @@ export function createShip(scene: THREE.Scene): Ship {
   body.add(flagPivot, pennantPivot);
 
   // ── bowsprit, jib, emblem ──
-  const spritFrom = new THREE.Vector3(0, RIM + 0.3, 3.6);
-  const spritTo = new THREE.Vector3(0, RIM + 1.15, BOW_REACH);
+  // The bowsprit rides high, on a post, so the sun figurehead fits underneath.
+  const spritFrom = new THREE.Vector3(0, RIM + 1.3, 3.3);
+  const spritTo = new THREE.Vector3(0, RIM + 2.0, BOW_REACH);
+  const spritPost = part(new THREE.CylinderGeometry(0.13, 0.15, spritFrom.y - DECK_Y + 0.1, 8), RAIL, { outline: 0.03 });
+  spritPost.position.set(0, (spritFrom.y + DECK_Y) / 2, spritFrom.z);
+  body.add(spritPost);
   const sprit = part(new THREE.CylinderGeometry(0.08, 0.12, spritFrom.distanceTo(spritTo), 6), RAIL, { outline: 0.03 });
   sprit.position.copy(spritFrom).add(spritTo).multiplyScalar(0.5);
   sprit.quaternion.setFromUnitVectors(UP, spritTo.clone().sub(spritFrom).normalize());
   body.add(sprit);
-  body.add(jib([FORE_TOP - 0.6, FORE_Z + 0.25], [RIM + 1.25, BOW_REACH - 0.3], [RIM + 0.75, 3.7]));
+  body.add(jib([FORE_TOP - 0.6, FORE_Z + 0.25], [RIM + 1.95, BOW_REACH - 0.3], [RIM + 1.5, 3.5]));
 
-  const sun = sunEmblem();
-  sun.position.set(0, RIM - 0.32, L + 0.04);
-  sun.rotation.x = -0.12;
-  body.add(sun);
+  const figurehead = sunFigurehead();
+  figurehead.group.scale.setScalar(0.9);
+  figurehead.group.position.set(0, RIM + 0.15, L + 0.45);
+  figurehead.group.rotation.x = -0.18; // face tilted up toward the horizon
+  body.add(figurehead.group);
 
   // ── rigging ──
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -402,7 +489,7 @@ export function createShip(scene: THREE.Scene): Ship {
 
   // ── deck clutter, kept clear of the six crew spots ──
   const crate = part(new THREE.BoxGeometry(0.62, 0.62, 0.62), C.wood, { outline: 0.03 });
-  crate.position.set(0, DECK_Y + 0.31, 3.25);
+  crate.position.set(0, DECK_Y + 0.31, 2.85);
   crate.rotation.y = 0.35;
   const b1 = barrel();
   b1.position.set(0, DECK_Y + 0.3, 2.15);
@@ -570,7 +657,9 @@ export function createShip(scene: THREE.Scene): Ship {
     // Sails fill with speed; flags stream back.
     const fill = 0.35 + clamp(sf, 0, 1.3) * 0.75;
     for (const s of sails) s.scale.z += (fill - s.scale.z) * (1 - Math.exp(-dt * 2));
-    flagPivot.rotation.y = Math.sin(t * (4 + sf * 6)) * (0.3 - sf * 0.15);
+    flagPivot.rotation.y = Math.sin(t * (1.3 + sf)) * (0.12 - sf * 0.06);
+    clubFlag.wave(t, sf);
+    figurehead.rays.rotation.z += dt * 0.25;
     pennantPivot.rotation.y = Math.sin(t * (5 + sf * 6) + 1) * (0.35 - sf * 0.15);
     lanternGlass.emissiveIntensity = 0.85 + Math.sin(t * 7.3) * 0.06 + Math.sin(t * 13.1) * 0.04;
 
