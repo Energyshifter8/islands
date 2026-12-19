@@ -10,6 +10,8 @@ import { createSky } from './sky';
 import { createScenery } from './scenery';
 import { createCrew, type Crew } from './crew';
 import { clamp, angleDiff, type TouchInput } from './util';
+import { C } from './palette';
+import { SAKURA } from './sakura';
 
 const NEAR = 22; // how close (beyond the shore) before an island reacts
 const ASHORE_SPEED = 4; // the "Go ashore" button only shows below this speed (units/s)
@@ -140,11 +142,14 @@ export function createWorld({
   let lookAhead = 10;
   let pullBack = 1; // >1 on phones while a project card is open, so tall buildings fit
 
+  /** 0…1: how close the ship is to a sakura island (see updateMood) */
+  let mood = 0;
   function cameraGoal(out: THREE.Vector3, yaw: number) {
     const narrow = window.innerWidth < 720;
     const sp = Math.min(ship.speed, TOP_SPEED * 1.5);
-    const dist = (27 + sp * 0.25) * zoom * (narrow ? 1.3 : 1) * pullBack;
-    const height = (10.5 + sp * 0.08) * zoom * (narrow ? 1.2 : 1) * pullBack * pullBack;
+    const calm = 1 + mood * 0.12; // near the sakura island: a little further back and higher
+    const dist = (27 + sp * 0.25) * zoom * (narrow ? 1.3 : 1) * pullBack * calm;
+    const height = (10.5 + sp * 0.08) * zoom * (narrow ? 1.2 : 1) * pullBack * pullBack * calm;
     return out.set(ship.position.x - Math.sin(yaw) * dist, height, ship.position.z - Math.cos(yaw) * dist);
   }
   function lookGoal(out: THREE.Vector3) {
@@ -242,6 +247,30 @@ export function createWorld({
       el.style.opacity = String(fade);
       el.style.transform = `translate(${(v.x * 0.5 + 0.5) * w}px, ${sy}px) translate(-50%, -100%)`;
     });
+  }
+
+  // ── sakura mood: pink fog, sky and sea edge as the ship nears a sakura island ──
+  const moodIslands = islands.filter((isl) => isl.theme === 'sakura');
+  const fogBase = new THREE.Color(C.sky), fogPink = new THREE.Color(SAKURA.fog);
+  const skyPink = new THREE.Color(SAKURA.skyTop), horizonPink = new THREE.Color(SAKURA.fog);
+  const fog = scene.fog as THREE.Fog;
+  const oceanFog = (ocean.mesh.material as THREE.ShaderMaterial).uniforms.uFog.value as THREE.Color;
+  function updateMood(dt: number) {
+    let target = 0;
+    for (const isl of moodIslands) {
+      const d = Math.hypot(ship.position.x - isl.x, ship.position.z - isl.z) - isl.r;
+      target = Math.max(target, clamp((110 - d) / 80, 0, 1));
+    }
+    target = target * target * (3 - 2 * target);
+    const before = mood;
+    mood += (target - mood) * (1 - Math.exp(-dt * 1.2));
+    if (Math.abs(mood - before) < 1e-4 && dt > 0) return;
+    fog.color.copy(fogBase).lerp(fogPink, mood * 0.85);
+    fog.near = 200 - mood * 70;
+    fog.far = 430 - mood * 60;
+    (scene.background as THREE.Color).copy(fog.color);
+    oceanFog.copy(fog.color);
+    sky.setTint(skyPink, horizonPink, mood * 0.75);
   }
 
   /** Islands past the fog are not drawn at all (saves a lot of draw calls with ten islands). */
@@ -360,12 +389,14 @@ export function createWorld({
     const narrow = window.innerWidth < 720;
     lookAhead += ((narrow && active >= 0 ? -8 : 10) - lookAhead) * (1 - Math.exp(-dt * 2));
     pullBack += ((narrow && active >= 0 ? 1.3 : 1) - pullBack) * (1 - Math.exp(-dt * 2));
-    camYaw += angleDiff(camYaw, ship.heading) * (1 - Math.exp(-dt * 2.2));
+    updateMood(dt);
+    const ease = 1 - mood * 0.5; // a calmer, floatier camera near the sakura island
+    camYaw += angleDiff(camYaw, ship.heading) * (1 - Math.exp(-dt * 2.2 * ease));
     if (shore === 'sailing') {
       cameraGoal(goal, camYaw);
-      camPos.lerp(goal, 1 - Math.exp(-dt * 5));
+      camPos.lerp(goal, 1 - Math.exp(-dt * 5 * ease));
       lookGoal(goal);
-      lookAt.lerp(goal, 1 - Math.exp(-dt * 8));
+      lookAt.lerp(goal, 1 - Math.exp(-dt * 8 * ease));
     } else {
       // Tied up: a higher three-quarter view of the island from the pier side,
       // so the gangplank and the crew on the terrace are in sight.
@@ -376,7 +407,7 @@ export function createWorld({
     camera.position.copy(camPos);
     camera.lookAt(lookAt);
     // a touch more field of view at speed
-    const fov = 50 + Math.min(ship.speed / TOP_SPEED, 1.5) * 7;
+    const fov = 50 + Math.min(ship.speed / TOP_SPEED, 1.5) * 7 * (1 - mood * 0.6);
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 3));
       camera.updateProjectionMatrix();
@@ -386,6 +417,7 @@ export function createWorld({
     ocean.update(t, camera.position, ship.position);
     sky.update(dt, camera.position);
     cullIslands();
+    for (const isl of islands) if (isl.group.visible) isl.animate?.(dt, t);
     updateSigns();
     minimap.draw(ship.position, ship.heading, built);
 

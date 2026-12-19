@@ -42,10 +42,14 @@ export function mergeStatic(group: THREE.Group, keep: THREE.Object3D[] = []): vo
     for (const c of [...m.children]) if (!remove.includes(c as THREE.Mesh)) group.attach(c);
     m.removeFromParent();
   }
-  // drop groups that are now empty
-  const empties: THREE.Object3D[] = [];
-  group.traverse((o) => { if (o !== group && !(o instanceof THREE.Mesh) && o.children.length === 0 && !kept.has(o)) empties.push(o); });
-  empties.forEach((o) => o.removeFromParent());
+  // drop groups that are now empty (repeat: emptying a group can empty its parent).
+  // Only plain groups: sprites, lights and points have no children either, and stay.
+  for (;;) {
+    const empties: THREE.Object3D[] = [];
+    group.traverse((o) => { if (o !== group && o instanceof THREE.Group && o.children.length === 0 && !kept.has(o)) empties.push(o); });
+    if (!empties.length) break;
+    empties.forEach((o) => o.removeFromParent());
+  }
 
   for (const { material, cast, receive, geos } of buckets.values()) {
     const merged = mergeGeometries(geos, false);

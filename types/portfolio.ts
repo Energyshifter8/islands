@@ -31,6 +31,8 @@ export interface Project {
   /** [x, z] on the sea; north is negative z */
   position: [x: number, z: number];
   radius: number;
+  /** Optional look for the whole island: 'sakura' = pink grass, blossom trees, petals, pond and gate */
+  theme?: 'sakura';
 }
 
 /** Small decorative islet: [x, z, radius] */

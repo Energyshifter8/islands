@@ -102,6 +102,7 @@ export const projects: Project[] = [
     accent: 0xe87ea1,
     position: [-34, 160],
     radius: 17,
+    theme: 'sakura',
   },
   {
     id: 'project-8',

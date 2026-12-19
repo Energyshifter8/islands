@@ -7,6 +7,7 @@ import { rng } from './util';
 import { Construction } from './buildings';
 import { BOW_REACH } from './ship';
 import { mergeStatic } from './merge';
+import { SAKURA, sakuraTree, stoneLantern, blossomGate, koiPond, createPetals, pinkMist, type BridgeSpan } from './sakura';
 
 /** Top of the lowest grass level */
 export const ISLAND_TOP = 1.3;
@@ -38,6 +39,10 @@ export interface Island {
   /** Where the ship ties up alongside the pier (bow toward the island, pier on its right) */
   moorPoint: THREE.Vector3;
   moorHeading: number;
+  /** The island's look, from the data file */
+  theme?: 'sakura';
+  /** Per-frame animation of the island's living bits (petals, koi, lanterns), when it is drawn */
+  animate?: (dt: number, t: number) => void;
   /** Spot on the pier where the gangplank lands */
   plankLanding: THREE.Vector3;
   /** Walk from the plank landing to the lowest terrace: pier, stairs, path */
@@ -55,6 +60,8 @@ export interface Wander {
   /** Angle (atan2(z, x) around the island) where the route arrives */
   entryAngle: number;
   entryR: number;
+  /** A bridge on the ring that the crew walk over */
+  bridge?: BridgeSpan;
 }
 
 /** How far to the side of the pier's centre line the moored ship sits */
@@ -97,7 +104,7 @@ function colorBySlope(geo: THREE.BufferGeometry, topHex: number, sideHex: number
 }
 
 /** One smooth, rounded grass level (a lathe: profile spun around the y axis). */
-function tier(radius: number, yBottom: number, yTop: number, topColor: number, w: Wobble): THREE.Mesh {
+function tier(radius: number, yBottom: number, yTop: number, topColor: number, w: Wobble, side = GRASS_SIDE): THREE.Mesh {
   const round = Math.min(0.32, (yTop - yBottom) * 0.4);
   const pts = [
     new THREE.Vector2(radius * 1.03 + 0.05, yBottom),
@@ -110,7 +117,7 @@ function tier(radius: number, yBottom: number, yTop: number, topColor: number, w
   pts.push(new THREE.Vector2(radius * 0.5, yTop), new THREE.Vector2(0.001, yTop));
   const geo = new THREE.LatheGeometry(pts, 64);
   wobble(geo, w);
-  colorBySlope(geo, topColor, GRASS_SIDE);
+  colorBySlope(geo, topColor, side);
   const mesh = new THREE.Mesh(geo, toonVertexColors());
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -289,10 +296,20 @@ export function createIsland(project: Project, index: number): Island {
   const R2 = Math.min(r * 0.62, Math.max(r * 0.45, site.footprint + 0.6));
   const R1 = Math.max(R2 + 2.6, r * 0.72); // leaves a wide outer terrace for the crew to walk
   const y0 = ISLAND_TOP, y1 = y0 + TIER_H, y2 = y1 + TIER_H;
+  const sakura = project.theme === 'sakura';
+  const tops = sakura ? SAKURA.grassTops : GRASS_TOPS, side = sakura ? SAKURA.grassSide : GRASS_SIDE;
   group.add(beach(r, w));
-  group.add(tier(r, 0.2, y0, GRASS_TOPS[0], w));
-  group.add(tier(R1, y0 - 0.1, y1, GRASS_TOPS[1], w));
-  group.add(tier(R2, y1 - 0.1, y2, GRASS_TOPS[2], [0.03, w[1], w[2]]));
+  group.add(tier(r, 0.2, y0, tops[0], w, side));
+  group.add(tier(R1, y0 - 0.1, y1, tops[1], w, side));
+  group.add(tier(R2, y1 - 0.1, y2, tops[2], [0.03, w[1], w[2]], side));
+  const glows: THREE.Sprite[] = [];
+  /** A light by the path: lamp posts, or glowing stone lanterns on a sakura island */
+  const light = (h: number) => {
+    if (!sakura) return lampPost(h);
+    const l = stoneLantern();
+    glows.push(l.glow);
+    return l.group;
+  };
 
   const f2 = fence(R2 - 0.35, angle);
   f2.position.y = y2;
@@ -304,10 +321,21 @@ export function createIsland(project: Project, index: number): Island {
   const way = new THREE.Group();
   way.add(stairs(R2 + 0.1, y2, y1), path(R2 + 1.3, R1 - 0.2, y1));
   way.add(stairs(R1 + 0.1, y1, y0), path(R1 + 1.3, r * 1.0, y0));
-  for (const side of [-1, 1]) {
-    const lamp = lampPost(1.7);
-    lamp.position.set(R1 - 0.6, y1, side * 1.2);
+  for (const s of [-1, 1]) {
+    const lamp = light(1.7);
+    lamp.position.set(R1 - 0.6, y1, s * 1.2);
     way.add(lamp);
+  }
+  if (sakura) {
+    // a blossom gate at the top of the pier stairs (the crew walk through it), lanterns either side
+    const gate = blossomGate(rand);
+    gate.position.set(r - 0.95, y0, 0);
+    way.add(gate);
+    for (const s of [-1, 1]) {
+      const lamp = light(0);
+      lamp.position.set(r - 1.9, y0, s * 2.2);
+      way.add(lamp);
+    }
   }
   way.rotation.y = -angle;
   group.add(way);
@@ -319,19 +347,40 @@ export function createIsland(project: Project, index: number): Island {
   // Trees on the middle level, bushes on the lowest, rocks on the beach.
   const awayFromPath = (a: number, spread = 0.5) =>
     Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) > spread;
+  // Sakura: a koi pond with an arched bridge on the outer ring, to one side of the path.
+  const pondScale = Math.min(1, Math.max(0.7, (r - R1 - 0.3) / 4.1));
+  const bridge: BridgeSpan | undefined = sakura
+    ? { theta: angle + 0.95, rho: R1 + 0.2 + 2.0 * pondScale, halfLen: 2.3 * pondScale, lift: 0.55 * pondScale }
+    : undefined;
+  const nearPond = (a: number, spread: number) =>
+    !!bridge && Math.abs(Math.atan2(Math.sin(a - bridge.theta), Math.cos(a - bridge.theta))) < spread;
+
   let placed = 0;
-  for (let tries = 0; placed < 9 && tries < 120; tries++) {
+  const treesUp = sakura ? 7 : 9;
+  for (let tries = 0; placed < treesUp && tries < 120; tries++) {
     const a = rand() * Math.PI * 2;
     const dist = R2 + 1.1 + rand() * Math.max(0.1, R1 - R2 - 1.9);
     if (!awayFromPath(a, 0.45)) continue;
-    const t = tree(rand);
+    const t = sakura ? sakuraTree(rand) : tree(rand);
     t.position.set(Math.cos(a) * dist, y1, Math.sin(a) * dist);
     group.add(t);
     placed++;
   }
-  for (let i = 0; i < 10; i++) {
+  if (sakura) {
+    // three more blossom trees out on the edge of the lowest level
+    for (let i = 0, tries = 0; i < 3 && tries < 60; tries++) {
+      const a = angle + 1.9 + i * 1.25 + (rand() - 0.5) * 0.4;
+      if (!awayFromPath(a, 0.6) || nearPond(a, 0.4)) continue;
+      const t = sakuraTree(rand);
+      t.scale.multiplyScalar(0.85);
+      t.position.set(Math.cos(a) * (r - 0.6), y0, Math.sin(a) * (r - 0.6));
+      group.add(t);
+      i++;
+    }
+  }
+  for (let i = 0; i < (sakura ? 6 : 10); i++) {
     const a = rand() * Math.PI * 2;
-    if (!awayFromPath(a, 0.3)) continue;
+    if (!awayFromPath(a, 0.3) || nearPond(a, 0.35)) continue;
     const dist = R1 + 0.7 + rand() * Math.max(0.1, r * 0.93 - R1 - 0.7);
     const b = bush(rand);
     b.position.set(Math.cos(a) * dist, y0, Math.sin(a) * dist);
@@ -339,8 +388,8 @@ export function createIsland(project: Project, index: number): Island {
   }
   for (let i = 0; i < 4; i++) {
     const a = rand() * Math.PI * 2;
-    if (!awayFromPath(a, 0.4)) continue;
-    const lamp = lampPost(1.6);
+    if (!awayFromPath(a, 0.4) || nearPond(a, 0.3)) continue;
+    const lamp = light(1.6);
     lamp.position.set(Math.cos(a) * r * 0.94, y0, Math.sin(a) * r * 0.94);
     group.add(lamp);
   }
@@ -355,7 +404,45 @@ export function createIsland(project: Project, index: number): Island {
   site.group.position.y = y2;
   site.group.rotation.y = Math.PI / 2 - angle;
   group.add(site.group);
-  mergeStatic(group, [site.group]); // everything but the landmark is static
+
+  // Living bits of a sakura island, kept out of the merge
+  const keep: THREE.Object3D[] = [site.group];
+  let animate: Island['animate'];
+  if (sakura && bridge) {
+    const pond = koiPond(0.55, 2.3); // built at full size, scaled to fit the ring (matches `bridge`)
+    pond.group.scale.setScalar(pondScale);
+    pond.group.position.set(Math.cos(bridge.theta) * bridge.rho, y0, Math.sin(bridge.theta) * bridge.rho);
+    pond.group.rotation.y = -bridge.theta - Math.PI / 2; // bridge along the ring
+    pond.group.add(pond.koi);
+    group.add(pond.group);
+    for (const s of [-1, 1]) {
+      // lanterns at both ends of the bridge, just outside the walkway
+      const lamp = light(0);
+      const a = bridge.theta + (s * (bridge.halfLen + 0.6)) / bridge.rho;
+      lamp.position.set(Math.cos(a) * (bridge.rho + 1.25), y0, Math.sin(a) * (bridge.rho + 1.25));
+      group.add(lamp);
+    }
+    const ground = (px: number, pz: number) => {
+      const d = Math.hypot(px, pz);
+      return d < R2 ? y2 : d < R1 ? y1 : y0;
+    };
+    const petals = createPetals(0, 0, r, ground);
+    group.add(petals.group, pinkMist(0, 0, r));
+    keep.push(petals.group, pond.koi);
+    animate = (dt, t) => {
+      petals.update(dt, t);
+      pond.koi.children.forEach((fish) => {
+        const a = t * 0.5 + fish.userData.phase, rad = fish.userData.radius;
+        fish.position.set(Math.cos(a) * rad, 0, Math.sin(a) * rad);
+        fish.rotation.y = -a; // swim along the circle
+      });
+      glows.forEach((g, i) => {
+        const f = 1 + Math.sin(t * 2.1 + i * 1.7) * 0.06 + Math.sin(t * 5.3 + i) * 0.03;
+        g.scale.setScalar(1.5 * f);
+      });
+    };
+  }
+  mergeStatic(group, keep); // everything else is static
 
   const approach = tip + BOW_REACH + 1.5; // room for the ship's bowsprit
   // Island frame: rho along the pier (outward), lam to its side.
@@ -371,9 +458,11 @@ export function createIsland(project: Project, index: number): Island {
     signPos: new THREE.Vector3(x, SITE_Y + site.height + 2.5, z),
     moorPoint: at(moorRho, MOOR_OFFSET, 0),
     moorHeading: Math.atan2(-ca, -sa),
+    theme: project.theme,
+    animate,
     plankLanding: at(moorRho, 0.3, deckTop),
     shoreRoute: [at(moorRho, 0, deckTop), at(r + 1.0, 0, deckTop), at(r - 0.5, 0, ISLAND_TOP), at(r - 1.4, 0, ISLAND_TOP)],
-    wander: { x, z, y: ISLAND_TOP, rMin: R1 + 0.9, rMax: r - 1.0, entryAngle: angle, entryR: r - 1.4 },
+    wander: { x, z, y: ISLAND_TOP, rMin: R1 + 0.9, rMax: r - 1.0, entryAngle: angle, entryR: r - 1.4, bridge },
   };
 }
 

@@ -4,6 +4,7 @@ import { part } from './toon';
 import { angleDiff, rng } from './util';
 import { DECK_MIDDLE, DECK_SPOTS, PLANK_STEP, PLANK_TOP, type Ship } from './ship';
 import type { Island, Wander } from './islands';
+import { bridgeHeight } from './sakura';
 
 const WALK = 2.6;   // units/s along routes
 const STROLL = 1.5; // units/s while wandering ashore
@@ -267,6 +268,25 @@ export function createCrew(scene: THREE.Scene, ship: Ship): Crew {
     return m.path.length === 0;
   }
 
+  /**
+   * World position for a polar spot on the terrace. Near a bridge the walk
+   * funnels onto its deck and climbs over the arch instead of crossing the water.
+   */
+  function standAt(w: Wander, theta: number, rho: number, out: THREE.Vector3) {
+    let y = w.y;
+    const b = w.bridge;
+    if (b) {
+      const s = Math.abs(angleDiff(b.theta, theta)) * rho;
+      const k = Math.min(1, Math.max(0, (b.halfLen + 1.6 - s) / 1.7));
+      if (k > 0) {
+        const lim = 0.3 + (1 - k * k * (3 - 2 * k)) * 3;
+        rho = b.rho + Math.min(lim, Math.max(-lim, rho - b.rho));
+        y += bridgeHeight(b, s);
+      }
+    }
+    return out.set(w.x + Math.cos(theta) * rho, y, w.z + Math.sin(theta) * rho);
+  }
+
   /** Walk around the terrace ring in polar steps, so nobody cuts across the hill. */
   function strollTo(m: Member, w: Wander, dt: number, speed: number): boolean {
     const dTheta = angleDiff(m.theta, m.thetaT);
@@ -276,10 +296,10 @@ export function createCrew(scene: THREE.Scene, ship: Ship): Crew {
     const f = Math.min(1, (speed * dt) / dist);
     m.theta += dTheta * f;
     m.rho += dRho * f;
-    const x = w.x + Math.cos(m.theta) * m.rho, z = w.z + Math.sin(m.theta) * m.rho;
-    const dx = x - m.root.position.x, dz = z - m.root.position.z;
+    standAt(w, m.theta, m.rho, tmp);
+    const dx = tmp.x - m.root.position.x, dz = tmp.z - m.root.position.z;
     if (Math.hypot(dx, dz) > 1e-4) m.root.rotation.y += angleDiff(m.root.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 10);
-    m.root.position.set(x, w.y, z);
+    m.root.position.copy(tmp);
     m.walking = true;
     return f >= 1;
   }

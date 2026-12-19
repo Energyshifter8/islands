@@ -5,6 +5,8 @@ import { rng } from './util';
 
 export interface Sky {
   update(dt: number, camPos: THREE.Vector3): void;
+  /** Blend the sky toward another top and horizon colour (k = 0…1) */
+  setTint(top: THREE.Color, horizon: THREE.Color, k: number): void;
 }
 
 /** Gradient sky dome, drifting low-poly clouds, and hazy hills on the horizon. */
@@ -95,5 +97,12 @@ export function createSky(scene: THREE.Scene): Sky {
     }
   }
 
-  return { update };
+  const baseTop = new THREE.Color(0x5fb0de), baseHorizon = new THREE.Color(C.sky);
+  const uniforms = (dome.material as THREE.ShaderMaterial).uniforms;
+  function setTint(top: THREE.Color, horizon: THREE.Color, k: number) {
+    uniforms.uTop.value.copy(baseTop).lerp(top, k);
+    uniforms.uHorizon.value.copy(baseHorizon).lerp(horizon, k);
+  }
+
+  return { update, setTint };
 }
