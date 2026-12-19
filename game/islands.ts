@@ -6,6 +6,7 @@ import { part, toon, toonVertexColors, outline } from './toon';
 import { rng } from './util';
 import { Construction } from './buildings';
 import { BOW_REACH } from './ship';
+import { mergeStatic } from './merge';
 
 /** Top of the lowest grass level */
 export const ISLAND_TOP = 1.3;
@@ -34,7 +35,30 @@ export interface Island {
   dockHeading: number;
   /** World position of the floating name sign */
   signPos: THREE.Vector3;
+  /** Where the ship ties up alongside the pier (bow toward the island, pier on its right) */
+  moorPoint: THREE.Vector3;
+  moorHeading: number;
+  /** Spot on the pier where the gangplank lands */
+  plankLanding: THREE.Vector3;
+  /** Walk from the plank landing to the lowest terrace: pier, stairs, path */
+  shoreRoute: THREE.Vector3[];
+  /** Ring on the lowest terrace where the crew wander */
+  wander: Wander;
 }
+
+export interface Wander {
+  x: number;
+  z: number;
+  y: number;
+  rMin: number;
+  rMax: number;
+  /** Angle (atan2(z, x) around the island) where the route arrives */
+  entryAngle: number;
+  entryR: number;
+}
+
+/** How far to the side of the pier's centre line the moored ship sits */
+const MOOR_OFFSET = 3.75;
 
 export interface Islet {
   group: THREE.Group;
@@ -217,10 +241,12 @@ function path(a: number, b: number, y: number): THREE.Mesh {
   return m;
 }
 
-/** Wooden pier along +x from the lowest level out over the water. Returns the tip distance. */
+export const PIER_DECK = 0.65;
+
+/** Wooden pier along +x from the lowest level out over the water, long enough for the ship to lie alongside. */
 function pier(r: number): { group: THREE.Group; tip: number } {
   const g = new THREE.Group();
-  const start = r * 1.0, len = r * 0.3 + 3.5, deckY = 0.65;
+  const start = r * 1.0, len = r * 0.3 + 9, deckY = PIER_DECK;
   const deck = part(new THREE.BoxGeometry(len, 0.18, 1.7), C.wood, { outline: 0.04 });
   deck.position.set(start + len / 2, deckY, 0);
   g.add(deck);
@@ -231,15 +257,16 @@ function pier(r: number): { group: THREE.Group; tip: number } {
     g.add(lamp);
   }
   const crate = part(new THREE.BoxGeometry(0.6, 0.6, 0.6), C.wood, { outline: 0.03 });
-  crate.position.set(start + len * 0.45, deckY + 0.39, -0.45);
+  crate.position.set(start + len * 0.45, deckY + 0.39, -0.6);
   crate.rotation.y = 0.3;
   const barrel = part(new THREE.CylinderGeometry(0.28, 0.28, 0.65, 10), C.brick, { outline: 0.03 });
-  barrel.position.set(start + len * 0.55, deckY + 0.41, 0.5);
+  barrel.position.set(start + len * 0.55, deckY + 0.41, 0.6);
   g.add(crate, barrel);
-  for (let i = 0; i < 4; i++) {
+  const posts = Math.ceil(len / 2.6);
+  for (let i = 0; i < posts; i++) {
     for (const s of [-1, 1]) {
       const post = part(new THREE.CylinderGeometry(0.12, 0.12, 2, 6), C.trunk, { outline: 0.03 });
-      post.position.set(start + len * (0.2 + i * 0.26), -0.2, s * 0.85);
+      post.position.set(start + 1.6 + ((len - 2) * i) / Math.max(1, posts - 1), -0.2, s * 0.85);
       g.add(post);
     }
   }
@@ -260,7 +287,7 @@ export function createIsland(project: Project, index: number): Island {
 
   // Levels: L0 (whole island), L1 (middle), L2 (the building's terrace).
   const R2 = Math.min(r * 0.62, Math.max(r * 0.45, site.footprint + 0.6));
-  const R1 = Math.max(R2 + 2.4, r * 0.8);
+  const R1 = Math.max(R2 + 2.6, r * 0.72); // leaves a wide outer terrace for the crew to walk
   const y0 = ISLAND_TOP, y1 = y0 + TIER_H, y2 = y1 + TIER_H;
   group.add(beach(r, w));
   group.add(tier(r, 0.2, y0, GRASS_TOPS[0], w));
@@ -328,14 +355,25 @@ export function createIsland(project: Project, index: number): Island {
   site.group.position.y = y2;
   site.group.rotation.y = Math.PI / 2 - angle;
   group.add(site.group);
+  mergeStatic(group, [site.group]); // everything but the landmark is static
 
   const approach = tip + BOW_REACH + 1.5; // room for the ship's bowsprit
+  // Island frame: rho along the pier (outward), lam to its side.
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  const at = (rho: number, lam: number, y: number) => new THREE.Vector3(x + ca * rho - sa * lam, y, z + sa * rho + ca * lam);
+  const moorRho = tip - 3;
+  const deckTop = PIER_DECK + 0.09;
   return {
     project, index, group, site, x, z, r,
     collideR: r * SHORE + 0.4,
-    dockPoint: new THREE.Vector3(x + Math.cos(angle) * approach, 0, z + Math.sin(angle) * approach),
-    dockHeading: Math.atan2(-Math.cos(angle), -Math.sin(angle)),
+    dockPoint: at(approach, 0, 0),
+    dockHeading: Math.atan2(-ca, -sa),
     signPos: new THREE.Vector3(x, SITE_Y + site.height + 2.5, z),
+    moorPoint: at(moorRho, MOOR_OFFSET, 0),
+    moorHeading: Math.atan2(-ca, -sa),
+    plankLanding: at(moorRho, 0.3, deckTop),
+    shoreRoute: [at(moorRho, 0, deckTop), at(r + 1.0, 0, deckTop), at(r - 0.5, 0, ISLAND_TOP), at(r - 1.4, 0, ISLAND_TOP)],
+    wander: { x, z, y: ISLAND_TOP, rMin: R1 + 0.9, rMax: r - 1.0, entryAngle: angle, entryR: r - 1.4 },
   };
 }
 
@@ -355,5 +393,6 @@ export function createIslet([x, z, r]: IsletSpec, index: number): Islet {
     m.scale.setScalar(1.6);
     group.add(m);
   }
+  mergeStatic(group);
   return { group, x, z, r, collideR: r * SHORE + 0.4 };
 }

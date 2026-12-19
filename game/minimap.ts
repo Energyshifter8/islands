@@ -19,19 +19,35 @@ export function createMinimap(canvas: HTMLCanvasElement, islands: Island[], onJu
   const xs = islands.map((i) => i.x), zs = islands.map((i) => i.z);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) + 60;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) + 50;
   const scale = SIZE / span;
   const toMap = (x: number, z: number): [number, number] => [(x - cx) * scale + SIZE / 2, (z - cz) * scale + SIZE / 2];
 
   function draw(shipPos: THREE.Vector3, heading: number, built: ReadonlySet<string>) {
     ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx!.clearRect(0, 0, SIZE, SIZE);
+
+    // The journey: a dashed line from the start through the islands in order.
+    const route = ctx!;
+    route.beginPath();
+    route.moveTo(...toMap(0, 0));
+    for (const isl of islands) route.lineTo(...toMap(isl.x, isl.z));
+    route.setLineDash([2, 3]);
+    route.lineWidth = 1.2;
+    route.strokeStyle = 'rgba(35, 38, 58, 0.45)';
+    route.stroke();
+    route.setLineDash([]);
+    const [sx, sy] = toMap(0, 0);
+    route.beginPath();
+    route.arc(sx, sy, 2.2, 0, Math.PI * 2);
+    route.fillStyle = 'rgba(35, 38, 58, 0.6)';
+    route.fill();
     islands.forEach((isl, i) => {
       const c = ctx!;
       const [x, y] = toMap(isl.x, isl.z);
       const done = built.has(isl.project.id);
       c.beginPath();
-      c.arc(x, y, Math.max(6, isl.r * scale * 1.2), 0, Math.PI * 2);
+      c.arc(x, y, Math.max(6.5, isl.r * scale * 1.3), 0, Math.PI * 2);
       c.fillStyle = done ? hex(isl.project.accent) : '#f1d39a';
       c.fill();
       c.lineWidth = 2;
@@ -40,7 +56,7 @@ export function createMinimap(canvas: HTMLCanvasElement, islands: Island[], onJu
       c.stroke();
       c.setLineDash([]);
       c.fillStyle = '#23263a';
-      c.font = '600 10px "Fredoka Variable", system-ui';
+      c.font = `600 ${i >= 9 ? 8.5 : 10}px "Fredoka Variable", system-ui`;
       c.textAlign = 'center';
       c.fillText(String(i + 1), x, y + 3.5);
     });

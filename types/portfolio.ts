@@ -1,4 +1,14 @@
-export type BuildingType = 'house' | 'workshop' | 'tower' | 'lighthouse' | 'turbine';
+export type BuildingType =
+  | 'house'
+  | 'workshop'
+  | 'tower'
+  | 'lighthouse'
+  | 'turbine'
+  | 'observatory'
+  | 'teahouse'
+  | 'windmill'
+  | 'greenhouse'
+  | 'market';
 
 export interface Profile {
   name: string;
@@ -8,10 +18,13 @@ export interface Profile {
 
 export interface Project {
   id: string;
+  /** Name of the island, shown on its floating sign and on the card */
+  island: string;
   title: string;
   text: string;
   tech: string[];
   link: string;
+  /** The island's landmark: built when you sail up */
   building: BuildingType;
   /** Building colour as a hex number, e.g. 0xe2613f */
   accent: number;

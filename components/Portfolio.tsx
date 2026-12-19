@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { World } from '@/game/world';
 import type { TouchInput } from '@/game/util';
-import type { Telemetry } from '@/game/world';
+import type { ShoreInfo, Telemetry } from '@/game/world';
 import { profile, projects, islets } from '@/data/portfolio';
 import Hud from './Hud';
 import Intro from './Intro';
@@ -43,6 +43,7 @@ export default function Portfolio() {
   const [introOpen, setIntroOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [touch, setTouch] = useState(false);
+  const [shore, setShore] = useState<ShoreInfo>({ state: 'sailing', canGoAshore: false });
 
   const jumpTo = useCallback((i: number) => {
     worldRef.current?.jumpTo(i);
@@ -83,6 +84,7 @@ export default function Portfolio() {
         onJumpRequest: jumpTo,
         onTelemetry: (tel: Telemetry) => telemetryListener.current?.(tel),
         onReady: () => setTimeout(() => setLoading(false), 300),
+        onShore: setShore,
       });
     });
     return () => {
@@ -123,14 +125,23 @@ export default function Portfolio() {
               after:absolute after:top-full after:left-1/2 after:-ml-px after:h-2.5 after:w-0.5 after:bg-ink after:content-['']"
           >
             <span
-              className={`size-3 border-[1.5px] border-ink ${built.has(p.id) ? 'rounded-full bg-done' : 'tape-dot rounded-[3px]'}`}
+              className={`size-3 shrink-0 border-[1.5px] border-ink ${built.has(p.id) ? 'rounded-full bg-done' : 'tape-dot rounded-[3px]'}`}
             />
-            {p.title}
+            <span className="flex flex-col items-start leading-tight">
+              <span className="text-[10px] font-bold tracking-[0.06em] uppercase opacity-60">{p.island}</span>
+              {p.title}
+            </span>
           </button>
         ))}
       </div>
 
-      <Hud profile={profile} builtCount={builtCount} total={projects.length} onOpenList={() => setListOpen(true)} />
+      <Hud
+        profile={profile}
+        builtCount={builtCount}
+        total={projects.length}
+        onOpenList={() => setListOpen(true)}
+        onNext={() => worldRef.current && jumpTo(worldRef.current.nextIndex())}
+      />
 
       <Intro
         profile={profile}
@@ -141,7 +152,16 @@ export default function Portfolio() {
         onList={() => { setIntroOpen(false); setListOpen(true); }}
       />
 
-      <ProjectCard project={projects[shown]} index={shown} open={active >= 0} progress={progress} touch={touch} />
+      <ProjectCard
+        project={projects[shown]}
+        index={shown}
+        open={active >= 0}
+        progress={progress}
+        touch={touch}
+        shore={shore}
+        onAshore={() => worldRef.current?.goAshore()}
+        onBoard={() => worldRef.current?.board()}
+      />
 
       <div
         style={{ background: 'color-mix(in srgb, var(--color-shallow) 55%, var(--color-paper))' }}
@@ -157,7 +177,7 @@ export default function Portfolio() {
           className={`fixed bottom-[18px] left-1/2 z-[5] -translate-x-1/2 whitespace-nowrap rounded-full border-[1.5px] border-ink bg-paper/85 px-3 py-1.5 text-[13px] font-medium transition-opacity duration-400 max-md:hidden
             ${introOpen ? 'opacity-0' : ''}`}
         >
-          <Kbd>W</Kbd><Kbd>S</Kbd> throttle · <Kbd>A</Kbd><Kbd>D</Kbd> steer · <Kbd>Space</Kbd> boost · scroll to zoom
+          <Kbd>W</Kbd><Kbd>S</Kbd> throttle · <Kbd>A</Kbd><Kbd>D</Kbd> steer · <Kbd>Space</Kbd> boost · <Kbd>E</Kbd> ashore · <Kbd>N</Kbd> next island
         </p>
       )}
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { C } from './palette';
 import { part, outline, toon, toonVertexColors } from './toon';
-import { clamp } from './util';
+import { angleDiff, clamp } from './util';
 import { createWake } from './wake';
 
 // ── size ─────────────────────────────────────────────────────────
@@ -16,6 +16,16 @@ export const RIM = 1.3;
 export const DECK_Y = RIM - 0.08;
 /** From the centre to the bowsprit tip: how much room the ship needs in front */
 export const BOW_REACH = 6.2;
+/** Six places on deck where the crew stand (local x, z), kept clear of masts, wheel and cargo */
+export const DECK_SPOTS: readonly THREE.Vector3[] = [
+  [-0.95, 2.5], [0.95, 2.5], [-1.45, 0.4], [1.45, 0.4], [-1.35, -1.25], [1.35, -1.25],
+].map(([x, z]) => new THREE.Vector3(x, DECK_Y, z));
+/** Middle of the deck: crew on the far side walk through here to reach the gangplank */
+export const DECK_MIDDLE = new THREE.Vector3(0, DECK_Y, 0.35);
+/** Gangplank hinge on top of the starboard rail, amidships. Facing the bow, +x is port (left), so starboard is -x. */
+export const PLANK_TOP = new THREE.Vector3(-(W - 0.12), RIM + 0.52, 0);
+/** Where the crew step up to the gangplank */
+export const PLANK_STEP = new THREE.Vector3(-(W - 0.55), DECK_Y, 0);
 /** Collision: circles of this radius along the keel */
 const HULL_R = 1.9;
 const HULL_SAMPLES = [-2.4, 0, 2.6];
@@ -29,7 +39,7 @@ const GRIP = 1.4;           // how fast sideways sliding dies out (lower = more 
 const TURN = 0.85;          // max turn rate at speed (rad/s)
 const TURN_RESPONSE = 2.4;  // how quickly the helm answers
 export const TOP_SPEED = THRUST / DRAG;
-export const WORLD_RADIUS = 175;
+export const WORLD_RADIUS = 245;
 export const KNOTS = 0.7;   // display factor: units/s → knots
 
 // ── colours: warm wood, cream, one red accent ────────────────────
@@ -67,8 +77,19 @@ export interface Ship {
   readonly boost: number;
   /** Moves with the ship's bob and roll: things standing on the deck go here */
   readonly deck: THREE.Group;
+  /** True from moor() until unmoor(): the helm is ignored */
+  readonly moored: boolean;
+  /** The mooring glide has finished */
+  readonly settled: boolean;
+  /** 0 = gangplank stowed, 1 = resting on the pier */
+  readonly plank: number;
   update(dt: number, t: number, controls: Controls, colliders: Collider[]): void;
   teleport(pos: THREE.Vector3, heading: number): void;
+  /** Glide to a mooring position and hold there */
+  moor(pos: THREE.Vector3, heading: number): void;
+  unmoor(): void;
+  /** Swing the gangplank down onto a world point, or up again with null */
+  setPlank(landing: THREE.Vector3 | null): void;
 }
 
 // ── hull shape ───────────────────────────────────────────────────
@@ -384,11 +405,29 @@ export function createShip(scene: THREE.Scene): Ship {
   crate.position.set(0, DECK_Y + 0.31, 3.25);
   crate.rotation.y = 0.35;
   const b1 = barrel();
-  b1.position.set(0.38, DECK_Y + 0.3, 2.55);
+  b1.position.set(0, DECK_Y + 0.3, 2.15);
   const coil = part(new THREE.TorusGeometry(0.26, 0.09, 6, 14), 0xd8c39a, { outline: 0.02 });
   coil.rotation.x = Math.PI / 2;
   coil.position.set(0, DECK_Y + 0.08, 0.35);
   body.add(crate, b1, coil);
+
+  // ── gangplank: hinged on the starboard (-x) rail, hidden while stowed ──
+  const plankPivot = new THREE.Group();
+  plankPivot.position.copy(PLANK_TOP);
+  plankPivot.visible = false;
+  const plankBoard = new THREE.Group(); // 1 unit long along +y, scaled to the gap
+  const boardGeo = new THREE.BoxGeometry(0.09, 1, 0.95).translate(0, 0.5, 0);
+  plankBoard.add(part(boardGeo, DECK, { outline: 0.03 }));
+  for (let i = 1; i < 6; i++) {
+    const cleat = part(new THREE.BoxGeometry(0.14, 0.05, 0.85), RAIL, { outline: 0 }); // sticks out on both faces
+    cleat.position.set(0, i / 6, 0);
+    plankBoard.add(cleat);
+  }
+  plankPivot.add(plankBoard);
+  body.add(plankPivot);
+  const plankDown = new THREE.Quaternion();
+  const plankLocal = new THREE.Vector3();
+  let plankAmount = 0, plankWant = 0, plankLen = 2;
 
   // ── wake + spray ──
   const wake = createWake(scene);
@@ -420,7 +459,28 @@ export function createShip(scene: THREE.Scene): Ship {
   let yawRate = 0, roll = 0, pitch = 0, prevFwd = 0, boost = 1, sprayT = 0;
   const stern = new THREE.Vector3();
 
+  // mooring glide
+  let moored = false, moorT = 0, moorDur = 1, calm = 0;
+  const moorFrom = new THREE.Vector3(), moorTo = new THREE.Vector3();
+  let moorFromH = 0, moorToH = 0;
+
   function update(dt: number, t: number, c: Controls, colliders: Collider[]) {
+    if (moored) glide(dt);
+    else drive(dt, c, colliders);
+    animate(dt, t, c);
+  }
+
+  function glide(dt: number) {
+    moorT = Math.min(1, moorT + dt / moorDur);
+    const k = moorT * moorT * (3 - 2 * moorT);
+    root.position.lerpVectors(moorFrom, moorTo, k);
+    heading = moorFromH + angleDiff(moorFromH, moorToH) * k;
+    vel.set(0, 0);
+    yawRate = 0;
+    prevFwd = 0;
+  }
+
+  function drive(dt: number, c: Controls, colliders: Collider[]) {
     const fx = Math.sin(heading), fz = Math.cos(heading); // forward
     const rx = -fz, rz = fx;                               // right
     let fwd = vel.x * fx + vel.y * fz;
@@ -472,7 +532,12 @@ export function createShip(scene: THREE.Scene): Ship {
       const vn = vel.x * nx + vel.y * nz;
       if (vn > 0) vel.set(vel.x - nx * vn, vel.y - nz * vn);
     }
+  }
 
+  function animate(dt: number, t: number, c: Controls) {
+    const p = root.position;
+    const nfx = Math.sin(heading), nfz = Math.cos(heading);
+    const fwd = vel.x * nfx + vel.y * nfz;
     const speed = vel.length();
     const sf = clamp(speed / TOP_SPEED, 0, 1.5);
     const accel = (fwd - prevFwd) / Math.max(dt, 1e-4);
@@ -485,9 +550,22 @@ export function createShip(scene: THREE.Scene): Ship {
     const targetPitch = -sf * 0.035 - clamp(accel * 0.006, -0.025, 0.04);
     pitch += (targetPitch - pitch) * (1 - Math.exp(-dt * 2));
     const swell = Math.sin(p.x * 0.18 + t * 1.3) * Math.cos(p.z * 0.15 - t * 1.0);
-    body.rotation.z = roll + Math.sin(t * 0.9) * 0.03;
-    body.rotation.x = pitch + Math.sin(t * 0.7) * 0.018 + swell * 0.02;
-    body.position.y = Math.sin(t * 1.1) * 0.16 + swell * 0.12;
+    // Tied up at a pier the ship barely moves, so the gangplank stays put.
+    calm += ((moored ? 1 : 0) - calm) * (1 - Math.exp(-dt * 1.5));
+    const sea = 1 - calm * 0.85;
+    body.rotation.z = (roll + Math.sin(t * 0.9) * 0.03) * sea;
+    body.rotation.x = (pitch + Math.sin(t * 0.7) * 0.018 + swell * 0.02) * sea;
+    body.position.y = (Math.sin(t * 1.1) * 0.16 + swell * 0.12) * sea;
+
+    // Gangplank swings from upright down onto the pier.
+    plankAmount = clamp(plankAmount + (plankWant > plankAmount ? 1 : -1) * dt / 0.9, 0, 1);
+    if (Math.abs(plankWant - plankAmount) < dt / 0.9) plankAmount = plankWant;
+    plankPivot.visible = plankAmount > 0;
+    if (plankPivot.visible) {
+      const e = plankAmount * plankAmount * (3 - 2 * plankAmount);
+      plankPivot.quaternion.identity().slerp(plankDown, e);
+      plankBoard.scale.y = 1.2 + (plankLen - 1.2) * e;
+    }
 
     // Sails fill with speed; flags stream back.
     const fill = 0.35 + clamp(sf, 0, 1.3) * 0.75;
@@ -531,6 +609,29 @@ export function createShip(scene: THREE.Scene): Ship {
     vel.set(0, 0);
     yawRate = 0;
     prevFwd = 0;
+    moored = false;
+    plankAmount = plankWant = 0;
+    plankPivot.visible = false;
+  }
+
+  function moor(pos: THREE.Vector3, h: number) {
+    moorFrom.copy(root.position);
+    moorTo.set(pos.x, 0, pos.z);
+    moorFromH = heading;
+    moorToH = h;
+    moorDur = clamp(moorFrom.distanceTo(moorTo) / 5 + Math.abs(angleDiff(heading, h)) * 0.9, 1.2, 4.5);
+    moorT = 0;
+    moored = true;
+  }
+
+  function setPlank(landing: THREE.Vector3 | null) {
+    if (!landing) { plankWant = 0; return; }
+    // Aim using where the ship will rest, not where the deck happens to bob right now.
+    const m = new THREE.Matrix4().compose(moorTo, new THREE.Quaternion().setFromAxisAngle(UP, moorToH), new THREE.Vector3(1, 1, 1));
+    plankLocal.copy(landing).applyMatrix4(m.invert()).sub(PLANK_TOP);
+    plankLen = plankLocal.length();
+    plankDown.setFromUnitVectors(UP, plankLocal.normalize());
+    plankWant = 1;
   }
 
   return {
@@ -539,7 +640,13 @@ export function createShip(scene: THREE.Scene): Ship {
     get speed() { return vel.length(); },
     get boost() { return boost; },
     deck: body,
+    get moored() { return moored; },
+    get settled() { return moored && moorT >= 1; },
+    get plank() { return plankAmount; },
     update,
     teleport,
+    moor,
+    unmoor() { moored = false; },
+    setPlank,
   };
 }

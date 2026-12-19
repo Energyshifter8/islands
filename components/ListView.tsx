@@ -53,7 +53,7 @@ export default function ListView({ open, profile, projects, built, onClose, onJu
                 style={{ borderLeftColor: accent }}
               >
                 <p className={kicker}>
-                  Site {String(i + 1).padStart(2, '0')}
+                  Island {String(i + 1).padStart(2, '0')} · {p.island}
                   {built.has(p.id) && ' · Built'}
                 </p>
                 <h3 className="mb-1.5 text-[22px] font-semibold">{p.title}</h3>

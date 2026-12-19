@@ -13,6 +13,7 @@ export default function Home() {
           <ul className="grid gap-4">
             {projects.map((p) => (
               <li key={p.id}>
+                <p className="text-sm opacity-70">{p.island}</p>
                 <a className="text-xl font-semibold underline" href={p.link}>{p.title}</a>
                 <p>{p.text}</p>
               </li>

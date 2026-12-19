@@ -47,7 +47,7 @@ export function createSky(scene: THREE.Scene): Sky {
   const cloudMat = toon(0xffffff);
   const puff = new THREE.IcosahedronGeometry(1, 1);
   const clouds: THREE.Group[] = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 24; i++) {
     const g = new THREE.Group();
     const n = 3 + Math.floor(rand() * 3);
     for (let k = 0; k < n; k++) {
@@ -58,14 +58,16 @@ export function createSky(scene: THREE.Scene): Sky {
       m.castShadow = true;
       g.add(m);
     }
-    const a = rand() * Math.PI * 2, d = 40 + rand() * 240;
+    const a = rand() * Math.PI * 2, d = 40 + rand() * 340;
     g.position.set(Math.cos(a) * d, 46 + rand() * 26, Math.sin(a) * d);
     g.rotation.y = rand() * Math.PI;
     scene.add(g);
     clouds.push(g);
   }
 
-  // ── horizon hills (far away, softened by fog) ──
+  // ── horizon hills: a ring that travels with the camera, so they always sit on the horizon ──
+  const hills = new THREE.Group();
+  scene.add(hills);
   const hillColors = [0x7fae86, 0x8fb99a, 0x6f9f86, 0x9cc1a6];
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + rand() * 0.15;
@@ -77,14 +79,19 @@ export function createSky(scene: THREE.Scene): Sky {
     );
     hill.position.set(Math.cos(a) * d, 2, Math.sin(a) * d);
     hill.rotation.y = rand() * 3;
-    scene.add(hill);
+    hills.add(hill);
   }
 
   function update(dt: number, camPos: THREE.Vector3) {
     dome.position.copy(camPos);
+    hills.position.set(camPos.x, 0, camPos.z);
     for (const c of clouds) {
       c.position.x += dt * 1.6;
-      if (c.position.x > 300) c.position.x -= 600;
+      // keep the clouds around the camera as it travels
+      if (c.position.x - camPos.x > 400) c.position.x -= 800;
+      else if (c.position.x - camPos.x < -400) c.position.x += 800;
+      if (c.position.z - camPos.z > 400) c.position.z -= 800;
+      else if (c.position.z - camPos.z < -400) c.position.z += 800;
     }
   }
 

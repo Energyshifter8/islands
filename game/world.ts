@@ -8,9 +8,20 @@ import { createBursts } from './effects';
 import { createMinimap } from './minimap';
 import { createSky } from './sky';
 import { createScenery } from './scenery';
+import { createCrew, type Crew } from './crew';
 import { clamp, angleDiff, type TouchInput } from './util';
 
-const NEAR = 14; // how close (beyond the shore) before an island reacts
+const NEAR = 22; // how close (beyond the shore) before an island reacts
+const ASHORE_SPEED = 4; // the "Go ashore" button only shows below this speed (units/s)
+
+/** sailing → mooring → disembarking → ashore → boarding → castingOff → sailing */
+export type ShoreState = 'sailing' | 'mooring' | 'disembarking' | 'ashore' | 'boarding' | 'castingOff';
+
+export interface ShoreInfo {
+  state: ShoreState;
+  /** Near an island and slow enough to tie up */
+  canGoAshore: boolean;
+}
 const KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'];
 
 export interface Telemetry {
@@ -47,10 +58,16 @@ export interface WorldOptions {
   onTelemetry?: (t: Telemetry) => void;
   /** The first frame has been drawn */
   onReady?: () => void;
+  /** Crew / mooring state changed */
+  onShore?: (info: ShoreInfo) => void;
 }
 
 export interface World {
   jumpTo(index: number): void;
+  /** Index of the island after the current (or last visited) one */
+  nextIndex(): number;
+  goAshore(): void;
+  board(): void;
   setPaused(paused: boolean): void;
   destroy(): void;
 }
@@ -61,7 +78,7 @@ declare global {
     __stopIslandsWorld?: () => void;
     /** Local-development test hook */
     __islands?: {
-      ship: Ship; islands: Island[]; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void;
+      ship: Ship; islands: Island[]; crew: Crew; shore: () => ShoreState; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void;
       scene: THREE.Scene; renderer: THREE.WebGLRenderer; camera: THREE.PerspectiveCamera; ocean: THREE.Mesh;
       debug: () => unknown;
     };
@@ -87,6 +104,7 @@ export function createWorld({
   onJumpRequest,
   onTelemetry,
   onReady,
+  onShore,
 }: WorldOptions): World {
   // Only one world may run at a time: stop a leftover one (e.g. after a hot reload).
   window.__stopIslandsWorld?.();
@@ -109,6 +127,7 @@ export function createWorld({
   const sky = createSky(scene);
   const scenery = createScenery(scene, islands);
   const ship = createShip(scene);
+  const crew = createCrew(scene, ship);
   const bursts = createBursts(scene);
   const minimap = createMinimap(minimapCanvas, islands, (i) => onJumpRequest?.(i));
 
@@ -150,7 +169,17 @@ export function createWorld({
   const keyName = (e: KeyboardEvent) => e.key.toLowerCase();
   const onKeyDown = (e: KeyboardEvent) => {
     const k = keyName(e);
-    if (paused || !KEYS.includes(k)) return;
+    if (paused) return;
+    if (!e.repeat && k === 'e') {
+      if (canGoAshore) api.goAshore();
+      else if (shore === 'ashore') api.board();
+      return;
+    }
+    if (!e.repeat && k === 'n') {
+      onJumpRequest?.(api.nextIndex());
+      return;
+    }
+    if (!KEYS.includes(k)) return;
     keys.add(k);
     if (k.startsWith('arrow') || k === ' ') e.preventDefault();
   };
@@ -169,7 +198,7 @@ export function createWorld({
 
   const controls: Controls = { throttle: 0, steer: 0, boost: false };
   function readControls(): Controls {
-    if (paused) {
+    if (paused || shore !== 'sailing') {
       controls.throttle = controls.steer = 0;
       controls.boost = false;
       return controls;
@@ -215,9 +244,74 @@ export function createWorld({
     });
   }
 
+  /** Islands past the fog are not drawn at all (saves a lot of draw calls with ten islands). */
+  function cullIslands() {
+    for (const o of everything) {
+      const d = Math.hypot(camera.position.x - o.x, camera.position.z - o.z) - o.r * 1.5;
+      o.group.visible = d < 440;
+    }
+  }
+
+  /** Index of the island within reach of the ship, or -1 */
+  function nearestIsland(): number {
+    let near = -1, best = Infinity;
+    islands.forEach((isl, i) => {
+      const d = Math.hypot(ship.position.x - isl.x, ship.position.z - isl.z) - isl.collideR;
+      if (d < NEAR && d < best) { best = d; near = i; }
+    });
+    return near;
+  }
+
+  const look2 = new THREE.Vector3();
+  function shoreCamera(isl: Island, narrow: boolean) {
+    // direction from the island out to the ship, turned toward the pier side
+    let dx = ship.position.x - isl.x, dz = ship.position.z - isl.z;
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len; dz /= len;
+    const a = Math.atan2(dz, dx) - 0.6;
+    const far = (isl.r + 30) * zoom * (narrow ? 1.35 : 1);
+    goal.set(isl.x + Math.cos(a) * far, (19 + isl.r * 0.3) * zoom * (narrow ? 1.25 : 1), isl.z + Math.sin(a) * far);
+    look2.set(isl.x + dx * isl.r * 0.75, 1.5, isl.z + dz * isl.r * 0.75);
+    if (narrow) look2.y -= 4; // phone: the card covers the bottom, so aim lower
+  }
+
   // ── main loop ──
   snapCamera();
   let active = -1, lastPct = -1, raf = 0, last = performance.now(), t = 0, first = true, teleT = 0;
+  let lastVisited = -1;
+
+  // ── going ashore ──
+  let shore: ShoreState = 'sailing';
+  let shoreIsland = -1, plankAsked = false, canGoAshore = false;
+  let shoreKey = '';
+  function setShore(s: ShoreState) {
+    shore = s;
+    emitShore();
+  }
+  function emitShore() {
+    const key = `${shore}|${canGoAshore}`;
+    if (key === shoreKey) return;
+    shoreKey = key;
+    onShore?.({ state: shore, canGoAshore });
+  }
+  function updateShore() {
+    const isl = islands[shoreIsland];
+    if (shore === 'mooring' && ship.settled) {
+      if (!plankAsked) { ship.setPlank(isl.plankLanding); plankAsked = true; }
+      if (ship.plank >= 1) { crew.goAshore(isl); setShore('disembarking'); }
+    } else if (shore === 'disembarking' && crew.allAshore) {
+      setShore('ashore');
+    } else if (shore === 'boarding' && crew.allAboard) {
+      ship.setPlank(null);
+      setShore('castingOff');
+    } else if (shore === 'castingOff' && ship.plank <= 0) {
+      ship.unmoor();
+      shoreIsland = -1;
+      setShore('sailing');
+    }
+    canGoAshore = shore === 'sailing' && active >= 0 && ship.speed < ASHORE_SPEED;
+    emitShore();
+  }
 
   function frame(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -231,14 +325,12 @@ export function createWorld({
       onFirstMove?.();
     }
     ship.update(dt, t, c, colliders);
+    crew.update(dt, t);
 
-    let near = -1, best = Infinity;
-    islands.forEach((isl, i) => {
-      const d = Math.hypot(ship.position.x - isl.x, ship.position.z - isl.z) - isl.collideR;
-      if (d < NEAR && d < best) { best = d; near = i; }
-    });
+    const near = nearestIsland();
     if (near !== active) {
       active = near;
+      if (near >= 0) lastVisited = near;
       lastPct = -1;
       if (near >= 0) islands[near].site.start();
       onActive?.(near);
@@ -257,6 +349,7 @@ export function createWorld({
       const pct = Math.round(islands[active].site.progress * 100);
       if (pct !== lastPct) { lastPct = pct; onProgress?.(pct / 100); }
     }
+    updateShore();
     bursts.update(dt);
     scenery.update(dt, t, ship.position, ship.heading);
 
@@ -266,11 +359,19 @@ export function createWorld({
     lookAhead += ((narrow && active >= 0 ? -8 : 10) - lookAhead) * (1 - Math.exp(-dt * 2));
     pullBack += ((narrow && active >= 0 ? 1.3 : 1) - pullBack) * (1 - Math.exp(-dt * 2));
     camYaw += angleDiff(camYaw, ship.heading) * (1 - Math.exp(-dt * 2.2));
-    cameraGoal(goal, camYaw);
-    camPos.lerp(goal, 1 - Math.exp(-dt * 5));
+    if (shore === 'sailing') {
+      cameraGoal(goal, camYaw);
+      camPos.lerp(goal, 1 - Math.exp(-dt * 5));
+      lookGoal(goal);
+      lookAt.lerp(goal, 1 - Math.exp(-dt * 8));
+    } else {
+      // Tied up: a higher three-quarter view of the island from the pier side,
+      // so the gangplank and the crew on the terrace are in sight.
+      shoreCamera(islands[shoreIsland], narrow);
+      camPos.lerp(goal, 1 - Math.exp(-dt * 1.8));
+      lookAt.lerp(look2, 1 - Math.exp(-dt * 2.5));
+    }
     camera.position.copy(camPos);
-    lookGoal(goal);
-    lookAt.lerp(goal, 1 - Math.exp(-dt * 8));
     camera.lookAt(lookAt);
     // a touch more field of view at speed
     const fov = 50 + Math.min(ship.speed / TOP_SPEED, 1.5) * 7;
@@ -282,6 +383,7 @@ export function createWorld({
     followSun(ship.position);
     ocean.update(t, camera.position, ship.position);
     sky.update(dt, camera.position);
+    cullIslands();
     updateSigns();
     minimap.draw(ship.position, ship.heading, built);
 
@@ -305,8 +407,31 @@ export function createWorld({
     jumpTo(i: number) {
       const isl = islands[i];
       if (!isl) return;
+      if (shore !== 'sailing') {
+        crew.recall();
+        shoreIsland = -1;
+        setShore('sailing');
+      }
       ship.teleport(isl.dockPoint, isl.dockHeading);
       snapCamera();
+    },
+    nextIndex() {
+      const cur = active >= 0 ? active : lastVisited;
+      return (cur + 1) % islands.length;
+    },
+    goAshore() {
+      const near = nearestIsland(); // not `active`: that is only updated once a frame
+      if (shore !== 'sailing' || near < 0) return;
+      shoreIsland = near;
+      plankAsked = false;
+      const isl = islands[near];
+      ship.moor(isl.moorPoint, isl.moorHeading);
+      setShore('mooring');
+    },
+    board() {
+      if (shore !== 'ashore' && shore !== 'disembarking') return;
+      crew.board(islands[shoreIsland]);
+      setShore('boarding');
     },
     setPaused(p: boolean) {
       paused = p;
@@ -329,7 +454,7 @@ export function createWorld({
   // Test hook for local development only.
   if (process.env.NODE_ENV !== 'production') {
     window.__islands = {
-      ship, islands, jumpTo: api.jumpTo, scene, renderer, camera, ocean: ocean.mesh,
+      ship, islands, crew, shore: () => shore, jumpTo: api.jumpTo, scene, renderer, camera, ocean: ocean.mesh,
       debug: () => ({ keys: [...keys], controls: { ...controls }, touch: { ...touch }, paused }),
       press: (key, down) => (down ? keys.add(key) : keys.delete(key)),
     };

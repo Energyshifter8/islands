@@ -158,8 +158,163 @@ const BUILDERS: Record<BuildingType, (accent: number) => BuildingSpec> = {
       foundation, parts, w: 5.4, d: 4.2, height: 12,
       tick(dt, done) { rotor.rotation.z -= dt * (done ? 2.4 : 0.15); },
     };
+  },  observatory(accent) {
+    const foundation = [cyl(3.2, 3.4, 0.3, 16, C.stone, 0, 0.15, 0)];
+    const drum = cyl(2.6, 2.7, 2.6, 16, C.wall, 0, 1.6, 0);
+    const ring = cyl(2.85, 2.85, 0.22, 16, accent, 0, 3.0, 0, { outline: 0.03 });
+    const door = box(0.9, 1.5, 0.12, C.door, 0, 1.05, 2.66, 0.03);
+    const portholes: THREE.Object3D[] = [-0.9, 0.9].map((a) => {
+      const w = cyl(0.28, 0.28, 0.1, 10, C.window, Math.sin(a) * 2.63, 2.0, Math.cos(a) * 2.63, { outline: 0.02, emissive: 0x5a3a00 });
+      w.rotation.set(Math.PI / 2, 0, -a);
+      return w;
+    });
+    // Dome, slit and telescope turn together once the observatory is built.
+    const dome = new THREE.Group();
+    dome.position.y = 3.1;
+    const shell = part(new THREE.SphereGeometry(2.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0xe3e8ef, { outline: 0.05 });
+    const slit = box(0.75, 2.4, 0.3, C.dark, 0, 1.55, 1.55, 0);
+    slit.rotation.x = -0.85;
+    const scope = cyl(0.3, 0.36, 3.0, 10, accent, 0, 2.0, 1.45);
+    scope.rotation.x = 0.85;
+    const cap = cyl(0.36, 0.36, 0.2, 10, C.dark, 0, 2.95, 2.45, { outline: 0.02 });
+    cap.rotation.x = 0.85;
+    dome.add(shell, slit, scope, cap);
+    return {
+      foundation, parts: [drum, door, ...portholes, ring, dome], w: 6.4, d: 6.4, height: 6.2,
+      tick(dt, done) { if (done) dome.rotation.y += dt * 0.12; },
+    };
+  },
+
+  teahouse(accent) {
+    const foundation = [box(6.6, 0.3, 5.6, C.stone, 0, 0.15, 0)];
+    const parts: THREE.Object3D[] = [
+      box(5.8, 0.45, 4.8, C.wood, 0, 0.52, 0),
+      box(1.6, 0.25, 0.7, C.stone, 0, 0.43, 2.75, 0.03),
+    ];
+    for (const x of [-2.6, 2.6]) for (const z of [-2.1, 2.1]) parts.push(cyl(0.13, 0.15, 2.3, 6, C.trunk, x, 1.9, z, { outline: 0.03 }));
+    parts.push(box(4.4, 1.8, 3.4, C.wall, 0, 1.65, 0));
+    // sliding screens: thin wooden frames on the front
+    for (const x of [-1.5, -0.5, 0.5, 1.5]) parts.push(box(0.06, 1.7, 0.06, C.wood, x, 1.65, 1.72, 0));
+    parts.push(box(4.4, 0.06, 0.06, C.wood, 0, 2.1, 1.72, 0));
+    const roof = (radius: number, h: number, y: number, sx: number, sz: number) => {
+      const m = part(new THREE.ConeGeometry(radius, h, 4), accent, { outline: 0.05 });
+      m.rotation.y = Math.PI / 4;
+      m.scale.set(sx, 1, sz);
+      m.position.y = y;
+      return m;
+    };
+    parts.push(roof(4.6, 1.3, 3.35, 1.0, 0.85), box(2.6, 0.8, 2.1, C.wall, 0, 4.15, 0), roof(2.6, 1.1, 4.95, 1.0, 0.85));
+    parts.push(cyl(0.08, 0.12, 0.6, 6, C.steel, 0, 5.8, 0, { outline: 0.02 }));
+    for (const x of [-2.6, 2.6]) {
+      const lamp = box(0.32, 0.42, 0.32, C.window, x, 2.35, 2.35, 0.03);
+      (lamp as THREE.Mesh).material = toon(C.window, 0xffa040);
+      parts.push(lamp);
+    }
+    return { foundation, parts, w: 6.6, d: 5.6, height: 6 };
+  },
+
+  windmill(accent) {
+    const foundation = [cyl(2.5, 2.7, 0.3, 8, C.stone, 0, 0.15, 0)];
+    const parts: THREE.Object3D[] = [
+      cyl(1.35, 2.1, 5.6, 8, C.wall, 0, 3.1, 0),
+      cyl(1.82, 1.82, 0.25, 8, accent, 0, 3.4, 0, { outline: 0.03 }),
+      box(0.8, 1.35, 0.12, C.door, 0, 0.95, 2.02, 0.03),
+      win(0, 4.4, 1.6, 0.5, 0.6),
+    ];
+    const cap = part(new THREE.ConeGeometry(1.75, 1.9, 8), accent, { outline: 0.05 });
+    cap.position.y = 6.85;
+    parts.push(cap);
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 6.15, 1.75);
+    const hub = cyl(0.3, 0.3, 0.5, 8, C.dark);
+    hub.rotation.x = Math.PI / 2;
+    rotor.add(hub);
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (i * Math.PI) / 2 + Math.PI / 4;
+      arm.add(box(0.16, 4.3, 0.12, C.wood, 0, 2.15, 0.12, 0.03));
+      arm.add(box(1.0, 3.2, 0.05, C.wall, 0.58, 2.55, 0.12, 0.03));
+      for (let k = 0; k < 4; k++) arm.add(box(1.0, 0.06, 0.07, C.wood, 0.58, 1.1 + k * 0.95, 0.15, 0));
+      rotor.add(arm);
+    }
+    parts.push(rotor);
+    return {
+      foundation, parts, w: 5, d: 5, height: 8,
+      tick(dt, done) { rotor.rotation.z -= dt * (done ? 0.9 : 0.08); },
+    };
+  },
+
+  greenhouse(accent) {
+    const foundation = [box(7.6, 0.3, 5.4, C.stone, 0, 0.15, 0)];
+    const glassMat = new THREE.MeshToonMaterial({ color: 0xbfeaf2, transparent: true, opacity: 0.5, depthWrite: false });
+    const glass = (geo: THREE.BufferGeometry, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(geo, glassMat);
+      m.position.set(x, y, z);
+      return m;
+    };
+    const parts: THREE.Object3D[] = [box(7, 0.6, 4.8, C.brick, 0, 0.6, 0)];
+    // rows of plants inside, seen through the glass
+    for (const z of [-1.3, 0, 1.3]) {
+      parts.push(box(6, 0.35, 0.7, C.wood, 0, 1.07, z, 0.02));
+      for (let i = 0; i < 5; i++) {
+        const leaf = part(new THREE.IcosahedronGeometry(0.38, 0), i % 2 ? C.leaf : C.leaf2, { outline: 0.02 });
+        leaf.position.set(-2.4 + i * 1.2, 1.5, z);
+        parts.push(leaf);
+      }
+    }
+    const frame: THREE.Object3D[] = [];
+    for (const x of [-3.45, -1.15, 1.15, 3.45]) for (const z of [-2.35, 2.35]) frame.push(box(0.12, 1.9, 0.12, accent, x, 1.85, z, 0.02));
+    for (const z of [-2.35, 2.35]) frame.push(box(7, 0.12, 0.12, accent, 0, 2.8, z, 0.02));
+    frame.push(box(7.1, 0.14, 0.14, accent, 0, 4.15, 0, 0.02));
+    parts.push(...frame);
+    const walls = new THREE.Group();
+    walls.add(glass(new THREE.BoxGeometry(6.9, 1.9, 4.7), 0, 1.85, 0));
+    const roofShape = new THREE.Shape([new THREE.Vector2(-2.4, 0), new THREE.Vector2(2.4, 0), new THREE.Vector2(0, 1.35)]);
+    const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 6.9, bevelEnabled: false }).translate(0, 0, -3.45).rotateY(Math.PI / 2);
+    walls.add(glass(roofGeo, 0, 2.8, 0));
+    parts.push(walls);
+    parts.push(box(1.0, 1.7, 0.1, accent, 0, 1.15, 2.42, 0.03));
+    parts.push(cyl(0.55, 0.55, 1.6, 10, C.steel, 3.35, 1.1, -2.9));
+    return { foundation, parts, w: 7.6, d: 5.4, height: 4.6 };
+  },
+
+  market(accent) {
+    const foundation = [box(8.8, 0.3, 6.4, C.stone, 0, 0.15, 0)];
+    const fruitColors = [0xff8a2a, 0xd94a4a, 0x8cc85e, 0xffd36b];
+    const stall = (x: number, z: number, yaw: number, seed: number) => {
+      const g = new THREE.Group();
+      g.position.set(x, 0.3, z);
+      g.rotation.y = yaw;
+      g.add(box(2.4, 0.9, 1.0, C.wood, 0, 0.45, 0.2));
+      for (const px of [-1.15, 1.15]) for (const pz of [-0.35, 0.65]) g.add(cyl(0.06, 0.06, 2.2, 5, C.trunk, px, 1.1, pz, { outline: 0 }));
+      // striped awning
+      for (let i = 0; i < 5; i++) {
+        const strip = box(0.5, 0.08, 1.5, i % 2 ? C.wall : accent, -1.0 + i * 0.5, 2.25, 0.25, 0.02);
+        strip.rotation.x = 0.25;
+        g.add(strip);
+      }
+      for (let i = 0; i < 6; i++) {
+        const f = part(new THREE.SphereGeometry(0.13, 6, 5), fruitColors[(i + seed) % 4], { outline: 0 });
+        f.position.set(-0.9 + (i % 3) * 0.35 + (i > 2 ? 0.95 : 0), 1.0, 0.25 + (i % 2) * 0.2);
+        g.add(f);
+      }
+      return g;
+    };
+    const parts: THREE.Object3D[] = [
+      stall(0, -1.9, 0, 0),
+      stall(-2.9, 0.4, Math.PI / 2, 1),
+      stall(2.9, 0.4, -Math.PI / 2, 2),
+      box(0.7, 0.7, 0.7, C.wood, -1.0, 0.65, 1.9, 0.03),
+      box(0.55, 0.55, 0.55, C.wood, -0.95, 1.27, 1.9, 0.03),
+      cyl(0.3, 0.3, 0.7, 10, C.brick, 1.1, 0.65, 2.0),
+    ];
+    const pole = cyl(0.08, 0.1, 4.2, 6, C.dark, 0, 2.4, 0.4, { outline: 0.02 });
+    const banner = box(0.06, 0.9, 1.4, accent, 0, 3.9, 1.12, 0.03);
+    parts.push(pole, banner);
+    return { foundation, parts, w: 8.8, d: 6.4, height: 4.8 };
   },
 };
+
 
 // ── scaffolding + crane ─────────────────────────────────────────
 function makeScaffold(w: number, d: number, h: number): THREE.Group {

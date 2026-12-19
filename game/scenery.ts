@@ -100,7 +100,7 @@ export function createScenery(scene: THREE.Scene, islands: Island[]): Scenery {
   }
 
   // Gulls circle above the islands.
-  const gulls = Array.from({ length: 9 }, (_, i) => {
+  const gulls = Array.from({ length: Math.max(9, islands.length + 2) }, (_, i) => {
     const { group, left, right } = makeGull();
     scene.add(group);
     const home = islands[i % islands.length];
