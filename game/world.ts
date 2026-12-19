@@ -269,10 +269,12 @@ export function createWorld({
     const len = Math.hypot(dx, dz) || 1;
     dx /= len; dz /= len;
     const a = Math.atan2(dz, dx) - 0.6;
-    const far = (isl.r + 30) * zoom * (narrow ? 1.35 : 1);
-    goal.set(isl.x + Math.cos(a) * far, (19 + isl.r * 0.3) * zoom * (narrow ? 1.25 : 1), isl.z + Math.sin(a) * far);
-    look2.set(isl.x + dx * isl.r * 0.75, 1.5, isl.z + dz * isl.r * 0.75);
-    if (narrow) look2.y -= 4; // phone: the card covers the bottom, so aim lower
+    const far = (isl.r + 30) * zoom * (narrow ? 1.55 : 1);
+    goal.set(isl.x + Math.cos(a) * far, (19 + isl.r * 0.3) * zoom * (narrow ? 1.3 : 1), isl.z + Math.sin(a) * far);
+    // look between the island and the ship (more toward the ship on a narrow screen)
+    const k = isl.r * (narrow ? 1.05 : 0.75);
+    look2.set(isl.x + dx * k, 1.5, isl.z + dz * k);
+    if (narrow) look2.y -= 5; // phone: the card covers the bottom, so aim lower
   }
 
   // ── main loop ──

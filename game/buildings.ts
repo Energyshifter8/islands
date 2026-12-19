@@ -5,6 +5,8 @@ import { part, toon, type PartOptions } from './toon';
 import { clamp, easeOutBack, easeOutCubic, easeInCubic } from './util';
 
 const BUILD_TIME = 3.4; // seconds for a full build
+/** Landmarks are drawn bigger than their specs so they hold their own next to the ship */
+const LANDMARK_SCALE = 1.35;
 
 interface BuildingSpec {
   /** Always visible: the slab the building stands on */
@@ -171,7 +173,7 @@ const BUILDERS: Record<BuildingType, (accent: number) => BuildingSpec> = {
     // Dome, slit and telescope turn together once the observatory is built.
     const dome = new THREE.Group();
     dome.position.y = 3.1;
-    const shell = part(new THREE.SphereGeometry(2.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0xe3e8ef, { outline: 0.05 });
+    const shell = part(new THREE.SphereGeometry(2.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0xe3e8ef, { outline: 0.05, receive: false });
     const slit = box(0.75, 2.4, 0.3, C.dark, 0, 1.55, 1.55, 0);
     slit.rotation.x = -0.85;
     const scope = cyl(0.3, 0.36, 3.0, 10, accent, 0, 2.0, 1.45);
@@ -391,9 +393,10 @@ export class Construction {
 
   constructor(type: BuildingType, accent: number) {
     this.spec = (BUILDERS[type] ?? BUILDERS.house)(accent);
-    this.height = this.spec.height;
+    this.group.scale.setScalar(LANDMARK_SCALE);
+    this.height = this.spec.height * LANDMARK_SCALE;
     const { w, d } = this.spec;
-    this.footprint = Math.max(Math.hypot(w / 2 + 0.5, d / 2 + 0.5), Math.hypot(w / 2 + 0.9, d / 2 + 0.3)) + 0.4;
+    this.footprint = (Math.max(Math.hypot(w / 2 + 0.5, d / 2 + 0.5), Math.hypot(w / 2 + 0.9, d / 2 + 0.3)) + 0.4) * LANDMARK_SCALE;
     this.spec.foundation.forEach((m) => this.group.add(m));
     this.parts = this.spec.parts;
     this.parts.forEach((p) => {

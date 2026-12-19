@@ -168,7 +168,7 @@ export default function Portfolio() {
         className={`${panel} fixed right-5 bottom-5 z-10 flex flex-col items-center gap-0.5 px-2 pt-2 pb-1.5
           max-md:top-16 max-md:right-3 max-md:bottom-auto max-md:p-[5px]`}
       >
-        <canvas ref={minimapRef} aria-label="Map: click an island to sail there" className="block size-40 max-md:size-24" />
+        <canvas ref={minimapRef} aria-label="Map: click an island to sail there" className="block size-40 max-md:size-28" />
         <span className="text-[11px] font-semibold opacity-75 max-md:hidden">Map · click to jump</span>
       </div>
 
