@@ -22,7 +22,7 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'house',
     accent: 0xe2613f,
-    position: [-40, -30],
+    position: [-60, -45],
     radius: 12,
   },
   {
@@ -33,7 +33,7 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'workshop',
     accent: 0x3d8fd1,
-    position: [36, -44],
+    position: [54, -66],
     radius: 12.5,
   },
   {
@@ -44,7 +44,7 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'tower',
     accent: 0x8a5cc7,
-    position: [60, 12],
+    position: [90, 18],
     radius: 11.5,
   },
   {
@@ -55,7 +55,7 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'lighthouse',
     accent: 0xd94a4a,
-    position: [16, 52],
+    position: [24, 78],
     radius: 11.5,
   },
   {
@@ -66,16 +66,16 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'turbine',
     accent: 0x2fae7a,
-    position: [-46, 30],
+    position: [-69, 45],
     radius: 12,
   },
 ];
 
 // Small decorative islets: [x, z, radius]
 export const islets: IsletSpec[] = [
-  [-4, -70, 3.4],
-  [78, -34, 3],
-  [-78, -2, 3.2],
-  [52, 52, 2.8],
-  [-20, 72, 3.2],
+  [-6, -105, 3.4],
+  [117, -51, 3],
+  [-117, -3, 3.2],
+  [78, 78, 2.8],
+  [-30, 108, 3.2],
 ];

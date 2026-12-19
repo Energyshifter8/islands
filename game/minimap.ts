@@ -5,7 +5,7 @@ import { hex } from './util';
 const SIZE = 160;
 
 export interface Minimap {
-  draw(boatPos: THREE.Vector3, heading: number, built: ReadonlySet<string>): void;
+  draw(shipPos: THREE.Vector3, heading: number, built: ReadonlySet<string>): void;
   destroy(): void;
 }
 
@@ -19,11 +19,11 @@ export function createMinimap(canvas: HTMLCanvasElement, islands: Island[], onJu
   const xs = islands.map((i) => i.x), zs = islands.map((i) => i.z);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) + 40;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) + 60;
   const scale = SIZE / span;
   const toMap = (x: number, z: number): [number, number] => [(x - cx) * scale + SIZE / 2, (z - cz) * scale + SIZE / 2];
 
-  function draw(boatPos: THREE.Vector3, heading: number, built: ReadonlySet<string>) {
+  function draw(shipPos: THREE.Vector3, heading: number, built: ReadonlySet<string>) {
     ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx!.clearRect(0, 0, SIZE, SIZE);
     islands.forEach((isl, i) => {
@@ -45,9 +45,9 @@ export function createMinimap(canvas: HTMLCanvasElement, islands: Island[], onJu
       c.fillText(String(i + 1), x, y + 3.5);
     });
 
-    // Boat arrow
+    // Ship arrow
     const c = ctx!;
-    const [bx, by] = toMap(boatPos.x, boatPos.z);
+    const [bx, by] = toMap(shipPos.x, shipPos.z);
     c.save();
     c.translate(bx, by);
     c.rotate(-heading + Math.PI);

@@ -5,6 +5,7 @@ import { C } from './palette';
 import { part, toon, toonVertexColors, outline } from './toon';
 import { rng } from './util';
 import { Construction } from './buildings';
+import { BOW_REACH } from './ship';
 
 /** Top of the lowest grass level */
 export const ISLAND_TOP = 1.3;
@@ -26,9 +27,9 @@ export interface Island {
   x: number;
   z: number;
   r: number;
-  /** The boat can't get closer to the centre than this */
+  /** The ship's keel can't get closer to the centre than this */
   collideR: number;
-  /** Where the boat waits when you jump to this island (end of the pier) */
+  /** Where the ship waits when you jump to this island (end of the pier) */
   dockPoint: THREE.Vector3;
   dockHeading: number;
   /** World position of the floating name sign */
@@ -328,7 +329,7 @@ export function createIsland(project: Project, index: number): Island {
   site.group.rotation.y = Math.PI / 2 - angle;
   group.add(site.group);
 
-  const approach = tip + 2.2;
+  const approach = tip + BOW_REACH + 1.5; // room for the ship's bowsprit
   return {
     project, index, group, site, x, z, r,
     collideR: r * SHORE + 0.4,

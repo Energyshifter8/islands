@@ -20,7 +20,7 @@ export function createScene(canvas: HTMLCanvasElement): SceneKit {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(C.sky);
-  scene.fog = new THREE.Fog(C.sky, 150, 340);
+  scene.fog = new THREE.Fog(C.sky, 200, 430);
 
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.3, 1000);
 
@@ -30,13 +30,13 @@ export function createScene(canvas: HTMLCanvasElement): SceneKit {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45;
-  sc.near = 1; sc.far = 160;
+  sc.left = -60; sc.right = 60; sc.top = 60; sc.bottom = -60;
+  sc.near = 1; sc.far = 230;
   sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.03;
+  sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target);
 
-  const sunOffset = new THREE.Vector3(30, 55, 22);
+  const sunOffset = new THREE.Vector3(42, 78, 31);
   function followSun(p: THREE.Vector3) {
     sun.position.copy(p).add(sunOffset);
     sun.target.position.copy(p);

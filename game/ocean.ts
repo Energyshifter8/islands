@@ -93,9 +93,9 @@ export function createOcean(spots: Spot[]): Ocean {
         vec2 drift = vec2(uTime * 0.012, -uTime * 0.009);
         float warp = fbm(p * 0.028 + drift) * 15.0 + noise(p * 0.09 - drift * 2.0) * 2.5;
         float depth = d * mix(1.0, 0.55, smoothstep(5.0, 40.0, d)) + warp * smoothstep(0.0, 12.0, d);
-        float lines = isoLine(depth / 2.4, 1.3);
+        float lines = isoLine(depth / 3.2, 1.3);
         // a second, fainter set halfway between in the shallows
-        lines += isoLine(depth / 2.4 + 0.5, 0.9) * 0.45 * shallow;
+        lines += isoLine(depth / 3.2 + 0.5, 0.9) * 0.45 * shallow;
         float lineAlpha = mix(0.38, 0.75, shallow);
         col = mix(col, uLine, clamp(lines, 0.0, 1.0) * lineAlpha);
 
@@ -107,7 +107,7 @@ export function createOcean(spots: Spot[]): Ocean {
         col = mix(col, uFoam, (1.0 - smoothstep(0.0, 0.45, lap)) * 0.95);
 
         // four-pointed glints that twinkle
-        float cellSize = 5.5;
+        float cellSize = 7.5;
         vec2 cell = floor(p / cellSize);
         vec2 c = (cell + 0.2 + vec2(hash(cell), hash(cell + 17.3)) * 0.6) * cellSize;
         vec2 q = p - c;
@@ -117,7 +117,7 @@ export function createOcean(spots: Spot[]): Ocean {
         col = mix(col, vec3(1.0), clamp(star * 1.6, 0.0, 1.0));
 
         float dist = length(vW - uCam);
-        col = mix(col, uFog, smoothstep(150.0, 330.0, dist));
+        col = mix(col, uFog, smoothstep(200.0, 420.0, dist));
 
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>

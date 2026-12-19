@@ -5,7 +5,7 @@ import { rng } from './util';
 import type { Island } from './islands';
 
 export interface Scenery {
-  update(dt: number, t: number, boatPos: THREE.Vector3, boatHeading: number): void;
+  update(dt: number, t: number, shipPos: THREE.Vector3, shipHeading: number): void;
 }
 
 // ── buoys ────────────────────────────────────────────────────────
@@ -90,10 +90,10 @@ export function createScenery(scene: THREE.Scene, islands: Island[]): Scenery {
     const ax = isl.dockPoint.x - isl.x, az = isl.dockPoint.z - isl.z;
     const len = Math.hypot(ax, az);
     const ux = ax / len, uz = az / len;
-    const d = len + 7;
+    const d = len + 9;
     for (const side of [-1, 1]) {
       const g = makeBuoy(side < 0 ? 0xd94a4a : 0x2fae7a);
-      g.position.set(isl.x + ux * d - uz * side * 4.5, 0, isl.z + uz * d + ux * side * 4.5);
+      g.position.set(isl.x + ux * d - uz * side * 6.5, 0, isl.z + uz * d + ux * side * 6.5);
       scene.add(g);
       buoys.push({ g, phase: rand() * 6.28, y: 0 });
     }
@@ -116,7 +116,7 @@ export function createScenery(scene: THREE.Scene, islands: Island[]): Scenery {
     };
   });
 
-  // Dolphins leap now and then in front of the boat.
+  // Dolphins leap now and then in front of the ship.
   const dolphins = Array.from({ length: 2 }, () => {
     const g = makeDolphin();
     const splashIn = makeSplash(), splashOut = makeSplash();
@@ -132,7 +132,7 @@ export function createScenery(scene: THREE.Scene, islands: Island[]): Scenery {
   });
   const JUMP_TIME = 1.25, JUMP_LEN = 6, JUMP_H = 2.4;
 
-  function update(dt: number, t: number, boatPos: THREE.Vector3, heading: number) {
+  function update(dt: number, t: number, shipPos: THREE.Vector3, heading: number) {
     for (const b of buoys) {
       b.g.position.y = Math.sin(t * 1.8 + b.phase) * 0.12 - 0.05;
       b.g.rotation.z = Math.sin(t * 1.3 + b.phase) * 0.12;
@@ -169,9 +169,9 @@ export function createScenery(scene: THREE.Scene, islands: Island[]): Scenery {
       if (d.u < 0) {
         d.wait -= dt;
         if (d.wait <= 0) {
-          // pick a spot ahead of the boat, off to one side
-          const ahead = 16 + rand() * 14, side = (rand() - 0.5) * 22;
-          d.from.set(boatPos.x + fx * ahead - fz * side, 0, boatPos.z + fz * ahead + fx * side);
+          // pick a spot ahead of the ship, off to one side
+          const ahead = 26 + rand() * 18, side = (rand() - 0.5) * 34;
+          d.from.set(shipPos.x + fx * ahead - fz * side, 0, shipPos.z + fz * ahead + fx * side);
           const a = rand() * Math.PI * 2;
           d.dir.set(Math.sin(a), 0, Math.cos(a));
           d.u = 0;

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { C } from './palette';
 
-const N = 72;      // samples kept along the trail
-const LIFE = 2.8;  // seconds a wake sample lives
+const N = 80;      // samples kept along the trail
+const LIFE = 3.4;  // seconds a wake sample lives
 
 interface Sample {
   x: number;
   z: number;
-  /** boat's right vector when the sample was dropped */
+  /** ship's right vector when the sample was dropped */
   rx: number;
   rz: number;
   t: number;
@@ -25,9 +25,9 @@ interface RibbonSpec {
 }
 
 const RIBBONS: RibbonSpec[] = [
-  { side: -1, offset: 0.7, spread: 4.2, width: 0.28, grow: 0.35, alpha: 0.9 },
-  { side: 1, offset: 0.7, spread: 4.2, width: 0.28, grow: 0.35, alpha: 0.9 },
-  { side: 0, offset: 0, spread: 0, width: 1.1, grow: 1.4, alpha: 0.6 },
+  { side: -1, offset: 1.5, spread: 5.5, width: 0.55, grow: 0.55, alpha: 0.9 },
+  { side: 1, offset: 1.5, spread: 5.5, width: 0.55, grow: 0.55, alpha: 0.9 },
+  { side: 0, offset: 0, spread: 0, width: 2.4, grow: 2.0, alpha: 0.6 },
 ];
 
 const vertexShader = /* glsl */ `
@@ -63,7 +63,7 @@ export interface Wake {
   update(t: number, stern: THREE.Vector3, rightX: number, rightZ: number, speed: number): void;
 }
 
-/** V-shaped foam trail behind the boat, built from three ribbons. */
+/** V-shaped foam trail behind the ship, built from three ribbons. */
 export function createWake(scene: THREE.Scene): Wake {
   const samples: Sample[] = [];
   const material = new THREE.ShaderMaterial({
@@ -103,10 +103,10 @@ export function createWake(scene: THREE.Scene): Wake {
   let lastT = -1;
 
   function update(t: number, stern: THREE.Vector3, rx: number, rz: number, speed: number) {
-    const strength = Math.min(1, Math.max(0, (speed - 0.8) / 12));
+    const strength = Math.min(1, Math.max(0, (speed - 1) / 16));
     const head = samples[0];
     const moved = head ? Math.hypot(stern.x - head.x, stern.z - head.z) : Infinity;
-    if (strength > 0 && (moved > 0.45 || t - lastT > 0.12)) {
+    if (strength > 0 && (moved > 0.8 || t - lastT > 0.12)) {
       samples.unshift({ x: stern.x, z: stern.z, rx, rz, t, s: strength });
       if (samples.length > N - 1) samples.pop();
       lastT = t;
@@ -115,7 +115,7 @@ export function createWake(scene: THREE.Scene): Wake {
     for (const r of ribbons) {
       const { spec, pos, alpha, along } = r;
       for (let i = 0; i < N; i++) {
-        // vertex pair 0 follows the boat live; the rest come from samples
+        // vertex pair 0 follows the ship live; the rest come from samples
         const s: Sample | undefined = i === 0 ? { x: stern.x, z: stern.z, rx, rz, t, s: strength } : samples[i - 1];
         const o = i * 6, a = i * 2;
         if (!s) {

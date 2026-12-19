@@ -3,14 +3,14 @@ import type { IsletSpec, Project } from '@/types/portfolio';
 import { createScene } from './scene';
 import { createOcean } from './ocean';
 import { createIsland, createIslet, SITE_Y, type Island } from './islands';
-import { createBoat, KNOTS, type Boat, type Controls } from './boat';
+import { createShip, KNOTS, TOP_SPEED, type Ship, type Controls } from './ship';
 import { createBursts } from './effects';
 import { createMinimap } from './minimap';
 import { createSky } from './sky';
 import { createScenery } from './scenery';
 import { clamp, angleDiff, type TouchInput } from './util';
 
-const NEAR = 7; // how close (beyond the shore) before an island reacts
+const NEAR = 14; // how close (beyond the shore) before an island reacts
 const KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'];
 
 export interface Telemetry {
@@ -33,7 +33,7 @@ export interface WorldOptions {
   touch: TouchInput;
   /** Ids of projects that were already built on an earlier visit */
   built: Iterable<string>;
-  /** Index of the island the boat reached, or -1 when it leaves */
+  /** Index of the island the ship reached, or -1 when it leaves */
   onActive?: (index: number) => void;
   /** Build progress (0..1) of the active island */
   onProgress?: (progress: number) => void;
@@ -61,8 +61,8 @@ declare global {
     __stopIslandsWorld?: () => void;
     /** Local-development test hook */
     __islands?: {
-      boat: Boat; islands: Island[]; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void;
-      scene: THREE.Scene; renderer: THREE.WebGLRenderer; ocean: THREE.Mesh;
+      ship: Ship; islands: Island[]; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void;
+      scene: THREE.Scene; renderer: THREE.WebGLRenderer; camera: THREE.PerspectiveCamera; ocean: THREE.Mesh;
       debug: () => unknown;
     };
   }
@@ -108,34 +108,35 @@ export function createWorld({
 
   const sky = createSky(scene);
   const scenery = createScenery(scene, islands);
-  const boat = createBoat(scene);
+  const ship = createShip(scene);
   const bursts = createBursts(scene);
   const minimap = createMinimap(minimapCanvas, islands, (i) => onJumpRequest?.(i));
 
-  // ── chase camera: low, behind the boat, swinging round with it ──
+  // ── chase camera: low, behind the ship, swinging round with it ──
   const camPos = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
   const goal = new THREE.Vector3();
-  let camYaw = boat.heading;
+  let camYaw = ship.heading;
   let zoom = 1;
-  let lookAhead = 6;
+  let lookAhead = 10;
   let pullBack = 1; // >1 on phones while a project card is open, so tall buildings fit
 
   function cameraGoal(out: THREE.Vector3, yaw: number) {
     const narrow = window.innerWidth < 720;
-    const dist = (15 + Math.min(boat.speed, 24) * 0.22) * zoom * (narrow ? 1.35 : 1) * pullBack;
-    const height = (6.2 + Math.min(boat.speed, 24) * 0.05) * zoom * (narrow ? 1.25 : 1) * pullBack * pullBack;
-    return out.set(boat.position.x - Math.sin(yaw) * dist, height, boat.position.z - Math.cos(yaw) * dist);
+    const sp = Math.min(ship.speed, TOP_SPEED * 1.5);
+    const dist = (27 + sp * 0.25) * zoom * (narrow ? 1.3 : 1) * pullBack;
+    const height = (10.5 + sp * 0.08) * zoom * (narrow ? 1.2 : 1) * pullBack * pullBack;
+    return out.set(ship.position.x - Math.sin(yaw) * dist, height, ship.position.z - Math.cos(yaw) * dist);
   }
   function lookGoal(out: THREE.Vector3) {
     return out.set(
-      boat.position.x + Math.sin(camYaw) * lookAhead,
-      1.6,
-      boat.position.z + Math.cos(camYaw) * lookAhead,
+      ship.position.x + Math.sin(camYaw) * lookAhead,
+      3.4,
+      ship.position.z + Math.cos(camYaw) * lookAhead,
     );
   }
   function snapCamera() {
-    camYaw = boat.heading;
+    camYaw = ship.heading;
     cameraGoal(camPos, camYaw);
     lookGoal(lookAt);
     camera.position.copy(camPos);
@@ -196,14 +197,21 @@ export function createWorld({
       if (!el) return;
       v.copy(isl.signPos).project(camera);
       const dist = camera.position.distanceTo(isl.signPos);
-      const opacity = clamp((150 - dist) / 50, 0, 1);
+      const opacity = clamp((230 - dist) / 60, 0, 1);
       if (v.z > 1 || Math.abs(v.x) > 1.15 || Math.abs(v.y) > 1.15 || opacity <= 0) {
         el.style.visibility = 'hidden';
         return;
       }
+      const sy = (-v.y * 0.5 + 0.5) * h;
+      // fade out under the top bar instead of overlapping it
+      const fade = opacity * clamp((sy - 80) / 50, 0, 1);
+      if (fade <= 0) {
+        el.style.visibility = 'hidden';
+        return;
+      }
       el.style.visibility = 'visible';
-      el.style.opacity = String(opacity);
-      el.style.transform = `translate(${(v.x * 0.5 + 0.5) * w}px, ${(-v.y * 0.5 + 0.5) * h}px) translate(-50%, -100%)`;
+      el.style.opacity = String(fade);
+      el.style.transform = `translate(${(v.x * 0.5 + 0.5) * w}px, ${sy}px) translate(-50%, -100%)`;
     });
   }
 
@@ -222,11 +230,11 @@ export function createWorld({
       (document.activeElement as HTMLElement | null)?.blur?.();
       onFirstMove?.();
     }
-    boat.update(dt, t, c, colliders);
+    ship.update(dt, t, c, colliders);
 
     let near = -1, best = Infinity;
     islands.forEach((isl, i) => {
-      const d = Math.hypot(boat.position.x - isl.x, boat.position.z - isl.z) - isl.collideR;
+      const d = Math.hypot(ship.position.x - isl.x, ship.position.z - isl.z) - isl.collideR;
       if (d < NEAR && d < best) { best = d; near = i; }
     });
     if (near !== active) {
@@ -250,14 +258,14 @@ export function createWorld({
       if (pct !== lastPct) { lastPct = pct; onProgress?.(pct / 100); }
     }
     bursts.update(dt);
-    scenery.update(dt, t, boat.position, boat.heading);
+    scenery.update(dt, t, ship.position, ship.heading);
 
-    // Camera swings round behind the boat. On phones, when the card covers
-    // the bottom of the screen, look a little behind the boat so it sits higher.
+    // Camera swings round behind the ship. On phones, when the card covers
+    // the bottom of the screen, look a little behind the ship so it sits higher.
     const narrow = window.innerWidth < 720;
-    lookAhead += ((narrow && active >= 0 ? -5 : 6) - lookAhead) * (1 - Math.exp(-dt * 2));
+    lookAhead += ((narrow && active >= 0 ? -8 : 10) - lookAhead) * (1 - Math.exp(-dt * 2));
     pullBack += ((narrow && active >= 0 ? 1.3 : 1) - pullBack) * (1 - Math.exp(-dt * 2));
-    camYaw += angleDiff(camYaw, boat.heading) * (1 - Math.exp(-dt * 2.2));
+    camYaw += angleDiff(camYaw, ship.heading) * (1 - Math.exp(-dt * 2.2));
     cameraGoal(goal, camYaw);
     camPos.lerp(goal, 1 - Math.exp(-dt * 5));
     camera.position.copy(camPos);
@@ -265,23 +273,23 @@ export function createWorld({
     lookAt.lerp(goal, 1 - Math.exp(-dt * 8));
     camera.lookAt(lookAt);
     // a touch more field of view at speed
-    const fov = 50 + Math.min(boat.speed, 24) * 0.35;
+    const fov = 50 + Math.min(ship.speed / TOP_SPEED, 1.5) * 7;
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 3));
       camera.updateProjectionMatrix();
     }
 
-    followSun(boat.position);
-    ocean.update(t, camera.position, boat.position);
+    followSun(ship.position);
+    ocean.update(t, camera.position, ship.position);
     sky.update(dt, camera.position);
     updateSigns();
-    minimap.draw(boat.position, boat.heading, built);
+    minimap.draw(ship.position, ship.heading, built);
 
     teleT -= dt;
     if (teleT <= 0 && onTelemetry) {
       teleT = 0.1;
-      const bearing = ((((Math.PI - boat.heading) * 180) / Math.PI) % 360 + 360) % 360;
-      onTelemetry({ knots: boat.speed * KNOTS, bearing, boost: boat.boost });
+      const bearing = ((((Math.PI - ship.heading) * 180) / Math.PI) % 360 + 360) % 360;
+      onTelemetry({ knots: ship.speed * KNOTS, bearing, boost: ship.boost });
     }
 
     renderer.render(scene, camera);
@@ -297,7 +305,7 @@ export function createWorld({
     jumpTo(i: number) {
       const isl = islands[i];
       if (!isl) return;
-      boat.teleport(isl.dockPoint, isl.dockHeading);
+      ship.teleport(isl.dockPoint, isl.dockHeading);
       snapCamera();
     },
     setPaused(p: boolean) {
@@ -321,7 +329,7 @@ export function createWorld({
   // Test hook for local development only.
   if (process.env.NODE_ENV !== 'production') {
     window.__islands = {
-      boat, islands, jumpTo: api.jumpTo, scene, renderer, ocean: ocean.mesh,
+      ship, islands, jumpTo: api.jumpTo, scene, renderer, camera, ocean: ocean.mesh,
       debug: () => ({ keys: [...keys], controls: { ...controls }, touch: { ...touch }, paused }),
       press: (key, down) => (down ? keys.add(key) : keys.delete(key)),
     };

@@ -11,7 +11,7 @@ export interface Sky {
 export function createSky(scene: THREE.Scene): Sky {
   // ── dome ──
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(480, 32, 16),
+    new THREE.SphereGeometry(540, 32, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -58,8 +58,8 @@ export function createSky(scene: THREE.Scene): Sky {
       m.castShadow = true;
       g.add(m);
     }
-    const a = rand() * Math.PI * 2, d = 30 + rand() * 170;
-    g.position.set(Math.cos(a) * d, 38 + rand() * 22, Math.sin(a) * d);
+    const a = rand() * Math.PI * 2, d = 40 + rand() * 240;
+    g.position.set(Math.cos(a) * d, 46 + rand() * 26, Math.sin(a) * d);
     g.rotation.y = rand() * Math.PI;
     scene.add(g);
     clouds.push(g);
@@ -69,10 +69,10 @@ export function createSky(scene: THREE.Scene): Sky {
   const hillColors = [0x7fae86, 0x8fb99a, 0x6f9f86, 0x9cc1a6];
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + rand() * 0.15;
-    const d = 215 + rand() * 50;
-    const radius = 22 + rand() * 26;
+    const d = 310 + rand() * 60;
+    const radius = 30 + rand() * 34;
     const hill = new THREE.Mesh(
-      new THREE.ConeGeometry(radius, 12 + rand() * 22, 7 + Math.floor(rand() * 3)),
+      new THREE.ConeGeometry(radius, 16 + rand() * 30, 7 + Math.floor(rand() * 3)),
       toon(hillColors[i % hillColors.length]),
     );
     hill.position.set(Math.cos(a) * d, 2, Math.sin(a) * d);
@@ -84,7 +84,7 @@ export function createSky(scene: THREE.Scene): Sky {
     dome.position.copy(camPos);
     for (const c of clouds) {
       c.position.x += dt * 1.6;
-      if (c.position.x > 210) c.position.x -= 420;
+      if (c.position.x > 300) c.position.x -= 600;
     }
   }
 
