@@ -65,7 +65,7 @@ export async function createSponsorIsland(placed: PlacedSponsor): Promise<Sponso
   const rand = rng(90210 + placed.index * 17);
 
   // Start the downloads first; build the island while they come in.
-  const fontP = loadFont();
+  const fontP = loadFont(sponsor.fontPath);
 
   const group = new THREE.Group();
   group.position.set(x, 0, z);
@@ -201,7 +201,7 @@ export async function createSponsorIsland(placed: PlacedSponsor): Promise<Sponso
   logoHolder.add(logo.group);
 
   if (font) {
-    const name = nameText(font, sponsor.name, NAME_SIZE, R3 * 2 - 3, primary, dark);
+    const name = nameText(font, sponsor.monumentName ?? sponsor.name, NAME_SIZE, R3 * 2 - 3, primary, dark);
     const plinthW = name.width + 4;
     const plinth = part(new THREE.BoxGeometry(plinthW, 2.2, 4), dark.getHex(), { outline: 0.1 });
     const front = R3 - 5;

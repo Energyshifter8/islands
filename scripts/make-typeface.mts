@@ -1,13 +1,14 @@
 // Converts a font file into the "typeface JSON" format that three.js's FontLoader
 // reads, so the sponsor's name can be extruded as real 3D text.
 //   node scripts/make-typeface.mts <font.woff|ttf|otf> <out.json> [characters]
-// Default: Fredoka Bold (the site's font, SIL Open Font License) → public/fonts/fredoka-bold.typeface.json
+// Default: Plus Jakarta Sans Bold (the sponsor's brand font, SIL Open Font License)
+//   → public/fonts/plus-jakarta-sans-bold.typeface.json
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import opentype from 'opentype.js';
 
-const src = process.argv[2] ?? 'node_modules/@fontsource/fredoka/files/fredoka-latin-700-normal.woff';
-const out = process.argv[3] ?? 'public/fonts/fredoka-bold.typeface.json';
+const src = process.argv[2] ?? 'node_modules/@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff';
+const out = process.argv[3] ?? 'public/fonts/plus-jakarta-sans-bold.typeface.json';
 const chars = process.argv[4] ?? Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('') + 'ÀÁÂÄÇÈÉÊËÍÎÏÑÓÔÖÚÛÜàáâäçèéêëíîïñóôöúûüÖöÜü–—’“”…·•';
 
 const buf = readFileSync(src);

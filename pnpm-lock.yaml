@@ -125,7 +125,7 @@ importers:
         specifier: ^0.187.0
         version: 0.187.0
     devDependencies:
-      '@fontsource/fredoka':
+      '@fontsource/plus-jakarta-sans':
         specifier: ^5.3.1
         version: 5.3.1
       '@tailwindcss/postcss':
@@ -174,8 +174,8 @@ packages:
   '@fontsource-variable/fredoka@5.3.1':
     resolution: {integrity: sha512-3LRAz0YVjTw/B4oa9T3J0uN/cuEbrGYXEeWHRvAkqLuhYwgAnLRJA7aeTBC0K2VezY+wXSfYRbhgVLVvJtbr9w==}
 
-  '@fontsource/fredoka@5.3.1':
-    resolution: {integrity: sha512-SlxQ/5ycMIup/ydXYrXJylo2b1Mw9h4efFKtbJQc2HsKtJDz0229qr5wY7McOiwIxpY5xJKBk6y+sLyOAf1E+g==}
+  '@fontsource/plus-jakarta-sans@5.3.1':
+    resolution: {integrity: sha512-69CJHuzGRXTqjLASkPMomwWcv/DBC34jMnQulLyag+2hjfFtcCg8MwRcCgquIVRPx99AZq3rqvKBDOu8a/WCaQ==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -947,7 +947,7 @@ snapshots:
 
   '@fontsource-variable/fredoka@5.3.1': {}
 
-  '@fontsource/fredoka@5.3.1': {}
+  '@fontsource/plus-jakarta-sans@5.3.1': {}
 
   '@img/colour@1.1.0':
     optional: true

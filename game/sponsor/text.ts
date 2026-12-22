@@ -4,14 +4,18 @@ import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
 import { toon } from '../toon';
 import { rimToon } from './materials';
 
-/** Fredoka Bold (the site's own font), converted by scripts/make-typeface.mts */
-export const FONT_PATH = '/fonts/fredoka-bold.typeface.json';
+/** Plus Jakarta Sans Bold (Nasha Tech's site font, SIL OFL), converted by scripts/make-typeface.mts */
+export const DEFAULT_FONT = '/fonts/plus-jakarta-sans-bold.typeface.json';
 
-export async function loadFont(): Promise<Font | null> {
+export async function loadFont(path = DEFAULT_FONT): Promise<Font | null> {
   try {
-    const res = await fetch(FONT_PATH);
+    const res = await fetch(path);
     if (!res.ok) return null;
-    return new FontLoader().parse(await res.json());
+    const data = await res.json();
+    // Wider word gap: the thick outline round each letter would otherwise close it up.
+    const space = data.glyphs?.[' '];
+    if (space) space.ha = Math.max(space.ha, Math.round((data.resolution ?? 1000) * 0.45));
+    return new FontLoader().parse(data);
   } catch {
     return null;
   }
