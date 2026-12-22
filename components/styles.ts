@@ -8,6 +8,8 @@ const btnBase =
   'max-md:px-3 max-md:py-[7px] max-md:text-[13px]';
 
 export const btn = {
+  /** shape only: add your own colours */
+  base: btnBase,
   light: `${btnBase} bg-paper text-ink`,
   dark: `${btnBase} bg-ink text-paper`,
   primary: `${btnBase} bg-hazard text-ink`,

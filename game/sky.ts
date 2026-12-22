@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { C } from './palette';
 import { toon } from './toon';
 import { rng } from './util';
@@ -52,14 +53,16 @@ export function createSky(scene: THREE.Scene): Sky {
   for (let i = 0; i < 24; i++) {
     const g = new THREE.Group();
     const n = 3 + Math.floor(rand() * 3);
+    // all puffs of one cloud in one mesh: one draw call per cloud
+    const puffs: THREE.BufferGeometry[] = [];
     for (let k = 0; k < n; k++) {
-      const m = new THREE.Mesh(puff, cloudMat);
       const s = 2.5 + rand() * 2.5;
-      m.scale.set(s * 1.3, s * 0.75, s);
-      m.position.set((k - n / 2) * 3 + rand() * 1.5, rand() * 1.2, rand() * 2 - 1);
-      m.castShadow = true;
-      g.add(m);
+      puffs.push(puff.clone().scale(s * 1.3, s * 0.75, s).translate((k - n / 2) * 3 + rand() * 1.5, rand() * 1.2, rand() * 2 - 1));
     }
+    const m = new THREE.Mesh(mergeGeometries(puffs), cloudMat);
+    puffs.forEach((p) => p.dispose());
+    m.castShadow = true;
+    g.add(m);
     const a = rand() * Math.PI * 2, d = 40 + rand() * 340;
     g.position.set(Math.cos(a) * d, 46 + rand() * 26, Math.sin(a) * d);
     g.rotation.y = rand() * Math.PI;

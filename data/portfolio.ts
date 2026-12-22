@@ -1,23 +1,27 @@
-import type { IsletSpec, Profile, Project } from '@/types/portfolio';
+import type { Profile, Project } from '@/types/portfolio';
 
 // ─────────────────────────────────────────────────────────────
 //  Edit this file to change everything the site says.
 //  Each project is one island: its name, landmark, card text and place on the sea.
-//  The list order is the journey order (1 → 10): "Next island" follows it.
+//  Islands are placed automatically on a ring around the sponsor island, from each
+//  project's id (sizes and spacing: config/world.ts). Keep ids stable and add new
+//  projects at the end of the list, and no island will ever move.
+//  The journey ("Next island", the numbers) goes round the ring from your home island.
 // ─────────────────────────────────────────────────────────────
 
 export const profile: Profile = {
   name: 'Energyshifter',
   tagline: 'Developer · I build things, one island at a time',
   github: 'https://github.com/Energyshifter',
+  home: 'project-1', // "My island"
 };
 
 // island:   the island's name (floating sign + card)
 // building: 'house' | 'workshop' | 'tower' | 'lighthouse' | 'turbine'
 //           | 'observatory' | 'teahouse' | 'windmill' | 'greenhouse' | 'market'
 // accent:   the landmark's colour
-// position: [x, z] on the sea (north is negative z; the ship starts at [0, 0] facing north)
-// radius:   island size (about 15–17); keep ~40 units of open sea between beaches
+// radius:   island size (about 15–17)
+// position: optional [x, z] to pin an island somewhere by hand (normally left out)
 export const projects: Project[] = [
   {
     id: 'project-1',
@@ -28,7 +32,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'house',
     accent: 0xe2613f,
-    position: [0, -62],
     radius: 15,
   },
   {
@@ -40,7 +43,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'workshop',
     accent: 0x3d8fd1,
-    position: [72, -112],
     radius: 16,
   },
   {
@@ -52,7 +54,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'tower',
     accent: 0x8a5cc7,
-    position: [152, -78],
     radius: 15,
   },
   {
@@ -64,7 +65,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'lighthouse',
     accent: 0xd94a4a,
-    position: [190, 4],
     radius: 15,
   },
   {
@@ -76,7 +76,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'turbine',
     accent: 0x2fae7a,
-    position: [140, 78],
     radius: 15,
   },
   {
@@ -88,7 +87,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'observatory',
     accent: 0x3b5bb5,
-    position: [58, 124],
     radius: 15.5,
   },
   {
@@ -100,7 +98,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'teahouse',
     accent: 0xe87ea1,
-    position: [-34, 160],
     radius: 17,
     theme: 'sakura',
   },
@@ -113,7 +110,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'windmill',
     accent: 0xc9822b,
-    position: [-124, 118],
     radius: 15,
   },
   {
@@ -125,7 +121,6 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'greenhouse',
     accent: 0x1f9e9a,
-    position: [-172, 28],
     radius: 15.5,
   },
   {
@@ -137,18 +132,7 @@ export const projects: Project[] = [
     link: 'https://github.com/Energyshifter',
     building: 'market',
     accent: 0xf0a020,
-    position: [-128, -72],
     radius: 16,
   },
 ];
 
-// Small decorative islets between the islands: [x, z, radius]
-// (islands + islets together can be at most 16)
-export const islets: IsletSpec[] = [
-  [-56, -24, 3.4],
-  [110, -38, 3],
-  [206, 92, 3.2],
-  [12, 182, 3],
-  [-192, 112, 3.2],
-  [-62, 62, 3.6],
-];

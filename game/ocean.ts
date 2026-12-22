@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { C } from './palette';
 import { SHORE } from './islands';
 
+/** Shore distances are computed for this many islands per pixel: the nearest ones to the camera */
 const MAX = 16;
 
 export interface Spot {
@@ -12,7 +13,7 @@ export interface Spot {
 
 export interface Ocean {
   mesh: THREE.Mesh;
-  update: (t: number, camPos: THREE.Vector3, center: THREE.Vector3) => void;
+  update: (t: number, camPos: THREE.Vector3, center: THREE.Vector3, fog: THREE.Fog) => void;
 }
 
 /**
@@ -21,11 +22,23 @@ export interface Ocean {
  * star-shaped glints twinkle on the surface.
  */
 export function createOcean(spots: Spot[]): Ocean {
-  const list: THREE.Vector3[] = [];
-  for (let i = 0; i < MAX; i++) {
-    const s = spots[i];
-    list.push(s ? new THREE.Vector3(s.x, s.z, s.r * SHORE) : new THREE.Vector3(1e4, 1e4, 0));
+  const all = spots;
+  const list: THREE.Vector3[] = Array.from({ length: MAX }, () => new THREE.Vector3(1e5, 1e5, 0));
+  const order: { s: Spot; d: number }[] = [];
+  const lastPick = new THREE.Vector2();
+  /** Hand the shader the MAX islands nearest the camera (the rest are lost in the fog anyway). */
+  function pick(cx: number, cz: number) {
+    order.length = 0;
+    for (const s of all) order.push({ s, d: Math.hypot(s.x - cx, s.z - cz) - s.r * SHORE });
+    order.sort((a, b) => a.d - b.d);
+    for (let i = 0; i < MAX; i++) {
+      const s = order[i]?.s;
+      if (s) list[i].set(s.x, s.z, s.r * SHORE);
+      else list[i].set(1e5, 1e5, 0);
+    }
+    lastPick.set(cx, cz);
   }
+  pick(0, 0);
 
   const material = new THREE.ShaderMaterial({
     uniforms: {
@@ -38,6 +51,7 @@ export function createOcean(spots: Spot[]): Ocean {
       uFoam: { value: new THREE.Color(C.foam) },
       uFog: { value: new THREE.Color(C.sky) },
       uCam: { value: new THREE.Vector3() },
+      uFogRange: { value: new THREE.Vector2(200, 420) },
     },
     vertexShader: /* glsl */ `
       varying vec3 vW;
@@ -51,6 +65,7 @@ export function createOcean(spots: Spot[]): Ocean {
       uniform float uTime;
       uniform vec3 uIslands[${MAX}];
       uniform vec3 uDeep, uMid, uShallow, uLine, uFoam, uFog, uCam;
+      uniform vec2 uFogRange;
       varying vec3 vW;
 
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -117,7 +132,7 @@ export function createOcean(spots: Spot[]): Ocean {
         col = mix(col, vec3(1.0), clamp(star * 1.6, 0.0, 1.0));
 
         float dist = length(vW - uCam);
-        col = mix(col, uFog, smoothstep(200.0, 420.0, dist));
+        col = mix(col, uFog, smoothstep(uFogRange.x, uFogRange.y, dist));
 
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -130,8 +145,10 @@ export function createOcean(spots: Spot[]): Ocean {
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, material);
 
-  function update(t: number, camPos: THREE.Vector3, center: THREE.Vector3) {
+  function update(t: number, camPos: THREE.Vector3, center: THREE.Vector3, fog: THREE.Fog) {
     material.uniforms.uTime.value = t;
+    material.uniforms.uFogRange.value.set(fog.near, fog.far * 0.98);
+    if (Math.hypot(camPos.x - lastPick.x, camPos.z - lastPick.y) > 12) pick(camPos.x, camPos.z);
     material.uniforms.uCam.value.copy(camPos);
     mesh.position.set(Math.round(center.x / 50) * 50, 0, Math.round(center.z / 50) * 50);
   }

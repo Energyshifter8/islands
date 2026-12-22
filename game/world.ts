@@ -1,11 +1,14 @@
 import * as THREE from 'three';
-import type { IsletSpec, Project } from '@/types/portfolio';
+import type { IsletSpec } from '@/types/portfolio';
+import type { PlacedProject, PlacedSponsor } from './layout';
+import type { SponsorIsland } from './sponsor';
+import { WORLD_RADIUS, DETAIL_DISTANCE, DRAW_DISTANCE, EDGE_FADE } from '@/config/world';
 import { createScene } from './scene';
 import { createOcean } from './ocean';
 import { createIsland, createIslet, SITE_Y, type Island } from './islands';
 import { createShip, KNOTS, TOP_SPEED, type Ship, type Controls } from './ship';
 import { createBursts } from './effects';
-import { createMinimap } from './minimap';
+import { createMinimap, type MapTarget } from './minimap';
 import { createSky } from './sky';
 import { createScenery } from './scenery';
 import { createCrew, type Crew } from './crew';
@@ -15,6 +18,8 @@ import { SAKURA } from './sakura';
 
 const NEAR = 22; // how close (beyond the shore) before an island reacts
 const ASHORE_SPEED = 4; // the "Go ashore" button only shows below this speed (units/s)
+const SPONSOR_NEAR = 55; // how close to a sponsor island's beach before its card shows
+const SHORE = 1.2;
 
 /** sailing → mooring → disembarking → ashore → boarding → castingOff → sailing */
 export type ShoreState = 'sailing' | 'mooring' | 'disembarking' | 'ashore' | 'boarding' | 'castingOff';
@@ -40,8 +45,12 @@ export interface WorldOptions {
   minimapCanvas: HTMLCanvasElement;
   /** One DOM element per project, moved over its island every frame */
   signEls: (HTMLElement | null)[];
-  projects: Project[];
+  /** Projects with positions, in journey order (see layout.ts) */
+  projects: PlacedProject[];
   islets: IsletSpec[];
+  sponsors: PlacedSponsor[];
+  /** Index of the player's own island: the ship starts between it and the sponsor island */
+  home: number;
   /** Written by the touch joystick and boost button */
   touch: TouchInput;
   /** Ids of projects that were already built on an earlier visit */
@@ -54,8 +63,12 @@ export interface WorldOptions {
   onBuilt?: (projectId: string) => void;
   /** The player steered for the first time */
   onFirstMove?: () => void;
-  /** The minimap was clicked */
+  /** The minimap (or the N key) asked to sail to an island */
   onJumpRequest?: (index: number) => void;
+  /** The minimap asked to sail to a sponsor island */
+  onSponsorJumpRequest?: (index: number) => void;
+  /** Index of the sponsor island the ship is near, or -1 */
+  onSponsor?: (index: number) => void;
   /** Speed, compass and boost, about 10 times a second */
   onTelemetry?: (t: Telemetry) => void;
   /** The first frame has been drawn */
@@ -66,6 +79,8 @@ export interface WorldOptions {
 
 export interface World {
   jumpTo(index: number): void;
+  /** Sail (teleport) to just off a sponsor island, facing it */
+  jumpToSponsor(index: number): void;
   /** Index of the island after the current (or last visited) one */
   nextIndex(): number;
   goAshore(): void;
@@ -80,7 +95,7 @@ declare global {
     __stopIslandsWorld?: () => void;
     /** Local-development test hook */
     __islands?: {
-      ship: Ship; islands: Island[]; crew: Crew; shore: () => ShoreState; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void;
+      ship: Ship; islands: Island[]; crew: Crew; sponsors: () => SponsorIsland[]; shore: () => ShoreState; jumpTo: (index: number) => void; press: (key: string, down: boolean) => void;
       scene: THREE.Scene; renderer: THREE.WebGLRenderer; camera: THREE.PerspectiveCamera; ocean: THREE.Mesh;
       debug: () => unknown;
     };
@@ -97,6 +112,8 @@ export function createWorld({
   signEls,
   projects,
   islets: isletData,
+  sponsors,
+  home,
   touch,
   built: builtInit,
   onActive,
@@ -104,6 +121,8 @@ export function createWorld({
   onBuilt,
   onFirstMove,
   onJumpRequest,
+  onSponsorJumpRequest,
+  onSponsor,
   onTelemetry,
   onReady,
   onShore,
@@ -115,15 +134,22 @@ export function createWorld({
 
   const islands = projects.map((p, i) => createIsland(p, i));
   islands.forEach((isl) => {
-    scene.add(isl.group);
+    scene.add(isl.group, isl.proxy);
     if (built.has(isl.project.id)) isl.site.finishInstantly();
   });
   const islets = isletData.map((d, i) => createIslet(d, i));
   islets.forEach((s) => scene.add(s.group));
 
   const everything = [...islands, ...islets];
-  const colliders = everything.map((o) => ({ x: o.x, z: o.z, r: o.collideR }));
-  const ocean = createOcean(everything.map((o) => ({ x: o.x, z: o.z, r: o.r })));
+  // Sponsor islands collide and shape the sea from the start; their 3D model loads afterwards.
+  const colliders = [
+    ...everything.map((o) => ({ x: o.x, z: o.z, r: o.collideR })),
+    ...sponsors.map((sp) => ({ x: sp.x, z: sp.z, r: sp.r * SHORE + 0.4 })),
+  ];
+  const ocean = createOcean([
+    ...sponsors.map((sp) => ({ x: sp.x, z: sp.z, r: sp.r })),
+    ...everything.map((o) => ({ x: o.x, z: o.z, r: o.r })),
+  ]);
   scene.add(ocean.mesh);
 
   const sky = createSky(scene);
@@ -131,7 +157,37 @@ export function createWorld({
   const ship = createShip(scene);
   const crew = createCrew(scene, ship);
   const bursts = createBursts(scene);
-  const minimap = createMinimap(minimapCanvas, islands, (i) => onJumpRequest?.(i));
+  const minimap = createMinimap(minimapCanvas, islands, sponsors, (target: MapTarget) =>
+    target.kind === 'island' ? onJumpRequest?.(target.index) : onSponsorJumpRequest?.(target.index));
+
+  // ── sponsor islands: loaded on their own, after the first frame, so they don't hold up the start ──
+  const sponsorIslands: SponsorIsland[] = [];
+  let destroyed = false;
+  function loadSponsors() {
+    if (!sponsors.length) return;
+    import('./sponsor')
+      .then(({ createSponsorIsland }) => Promise.all(sponsors.map((sp) => createSponsorIsland(sp))))
+      .then((list) => {
+        if (destroyed) return;
+        for (const s of list) { scene.add(s.group); sponsorIslands.push(s); }
+      })
+      .catch((err) => console.error('Sponsor island failed to load', err));
+  }
+  let nearSponsor = -1;
+
+  // Start between the home island and the (first) sponsor island, facing the sponsor.
+  {
+    const sp = sponsors[0], h = islands[home] ?? islands[0];
+    if (sp && h) {
+      let dx = h.x - sp.x, dz = h.z - sp.z;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len; dz /= len;
+      const d = sp.r * SHORE + 95;
+      ship.teleport(new THREE.Vector3(sp.x + dx * d, 0, sp.z + dz * d), Math.atan2(-dx, -dz));
+    } else if (h) {
+      ship.teleport(h.dockPoint, h.dockHeading);
+    }
+  }
 
   // ── chase camera: low, behind the ship, swinging round with it ──
   const camPos = new THREE.Vector3();
@@ -141,6 +197,8 @@ export function createWorld({
   let zoom = 1;
   let lookAhead = 10;
   let pullBack = 1; // >1 on phones while a project card is open, so tall buildings fit
+  let speedZoom = 0; // 0…1: the camera pulls back and up when sailing fast
+  let grand = 0; // 0…1: near a sponsor island the camera rises and looks up, so the monument fits
 
   /** 0…1: how close the ship is to a sakura island (see updateMood) */
   let mood = 0;
@@ -148,14 +206,14 @@ export function createWorld({
     const narrow = window.innerWidth < 720;
     const sp = Math.min(ship.speed, TOP_SPEED * 1.5);
     const calm = 1 + mood * 0.12; // near the sakura island: a little further back and higher
-    const dist = (27 + sp * 0.25) * zoom * (narrow ? 1.3 : 1) * pullBack * calm;
-    const height = (10.5 + sp * 0.08) * zoom * (narrow ? 1.2 : 1) * pullBack * pullBack * calm;
+    const dist = (27 + sp * 0.25 + speedZoom * 14 + grand * 16) * zoom * (narrow ? 1.3 : 1) * pullBack * calm;
+    const height = (10.5 + sp * 0.08 + speedZoom * 6 + grand * 7) * zoom * (narrow ? 1.2 : 1) * pullBack * pullBack * calm;
     return out.set(ship.position.x - Math.sin(yaw) * dist, height, ship.position.z - Math.cos(yaw) * dist);
   }
   function lookGoal(out: THREE.Vector3) {
     return out.set(
       ship.position.x + Math.sin(camYaw) * lookAhead,
-      3.4,
+      3.4 + grand * 17,
       ship.position.z + Math.cos(camYaw) * lookAhead,
     );
   }
@@ -265,6 +323,9 @@ export function createWorld({
   const skyPink = new THREE.Color(SAKURA.skyTop), horizonPink = new THREE.Color(SAKURA.fog);
   const fog = scene.fog as THREE.Fog;
   const oceanFog = (ocean.mesh.material as THREE.ShaderMaterial).uniforms.uFog.value as THREE.Color;
+  const mist = new THREE.Color(0xe4f1f2);
+  /** 0…1: how close the ship is to the edge of the world (sea mist closes in) */
+  let edge = 0;
   function updateMood(dt: number) {
     let target = 0;
     for (const isl of moodIslands) {
@@ -272,23 +333,44 @@ export function createWorld({
       target = Math.max(target, clamp((110 - d) / 80, 0, 1));
     }
     target = target * target * (3 - 2 * target);
-    const before = mood;
     mood += (target - mood) * (1 - Math.exp(-dt * 1.2));
-    if (Math.abs(mood - before) < 1e-4 && dt > 0) return;
-    fog.color.copy(fogBase).lerp(fogPink, mood * 0.85);
-    fog.near = 200 - mood * 70;
-    fog.far = 430 - mood * 60;
+    const fromCentre = Math.hypot(ship.position.x, ship.position.z);
+    const e = clamp((fromCentre - (WORLD_RADIUS - EDGE_FADE)) / EDGE_FADE, 0, 1);
+    edge = e * e * (3 - 2 * e);
+    fog.color.copy(fogBase).lerp(fogPink, mood * 0.85).lerp(mist, edge * 0.8);
+    fog.near = (200 - mood * 70) * (1 - edge * 0.8);
+    fog.far = (430 - mood * 60) * (1 - edge * 0.55);
     (scene.background as THREE.Color).copy(fog.color);
     oceanFog.copy(fog.color);
     sky.setTint(skyPink, horizonPink, mood * 0.75);
   }
 
-  /** Islands past the fog are not drawn at all (saves a lot of draw calls with ten islands). */
+  /**
+   * Level of detail: near islands are drawn in full, far ones as a single simple shape,
+   * and those lost in the fog not at all. A little hysteresis stops them flickering at the edge.
+   */
   function cullIslands() {
-    for (const o of everything) {
-      const d = Math.hypot(camera.position.x - o.x, camera.position.z - o.z) - o.r * 1.5;
-      o.group.visible = d < 440;
+    const cx = camera.position.x, cz = camera.position.z;
+    const drawFar = Math.min(DRAW_DISTANCE, fog.far + 20);
+    for (const isl of islands) {
+      const d = Math.hypot(cx - isl.x, cz - isl.z) - isl.r * 1.5;
+      const detail = isl.group.visible ? d < DETAIL_DISTANCE + 15 : d < DETAIL_DISTANCE;
+      isl.group.visible = detail;
+      isl.proxy.visible = !detail && d < drawFar;
     }
+    for (const o of islets) o.group.visible = Math.hypot(cx - o.x, cz - o.z) < drawFar * 0.8;
+    for (const s of sponsorIslands) {
+      s.group.visible = Math.hypot(cx - s.group.position.x, cz - s.group.position.z) - 80 < drawFar + 120;
+    }
+  }
+
+  /** Index of the sponsor island the ship is close to, or -1 */
+  function nearestSponsor(): number {
+    for (let i = 0; i < sponsors.length; i++) {
+      const sp = sponsors[i];
+      if (Math.hypot(ship.position.x - sp.x, ship.position.z - sp.z) - sp.r * SHORE < SPONSOR_NEAR) return i;
+    }
+    return -1;
   }
 
   /** Index of the island within reach of the ship, or -1 */
@@ -403,6 +485,9 @@ export function createWorld({
       if (pct !== lastPct) { lastPct = pct; onProgress?.(pct / 100); }
     }
     updateShore();
+    const ns = nearestSponsor();
+    if (ns !== nearSponsor) { nearSponsor = ns; onSponsor?.(ns); }
+    for (const s of sponsorIslands) if (s.group.visible) s.update(dt, t, camera.position);
     bursts.update(dt);
     scenery.update(dt, t, ship.position, ship.heading);
 
@@ -412,6 +497,14 @@ export function createWorld({
     lookAhead += ((narrow && active >= 0 ? -8 : 10) - lookAhead) * (1 - Math.exp(-dt * 2));
     pullBack += ((narrow && active >= 0 ? 1.3 : 1) - pullBack) * (1 - Math.exp(-dt * 2));
     updateMood(dt);
+    const fast = clamp((ship.speed - TOP_SPEED * 0.75) / TOP_SPEED, 0, 1);
+    speedZoom += (fast - speedZoom) * (1 - Math.exp(-dt * 1.5));
+    let g = 0;
+    for (const sp of sponsors) {
+      const d = Math.hypot(ship.position.x - sp.x, ship.position.z - sp.z) - sp.r * SHORE;
+      g = Math.max(g, clamp((140 - d) / 100, 0, 1));
+    }
+    grand += (g * g * (3 - 2 * g) - grand) * (1 - Math.exp(-dt * 1.2));
     const ease = 1 - mood * 0.5; // a calmer, floatier camera near the sakura island
     camYaw += angleDiff(camYaw, ship.heading) * (1 - Math.exp(-dt * 2.2 * ease));
     if (shore === 'sailing') {
@@ -436,7 +529,7 @@ export function createWorld({
     }
 
     followSun(ship.position);
-    ocean.update(t, camera.position, ship.position);
+    ocean.update(t, camera.position, ship.position, fog);
     sky.update(dt, camera.position);
     cullIslands();
     for (const isl of islands) if (isl.group.visible) isl.animate?.(dt, t);
@@ -454,6 +547,7 @@ export function createWorld({
     if (first) {
       first = false;
       onReady?.();
+      loadSponsors();
     }
     raf = requestAnimationFrame(frame);
   }
@@ -469,6 +563,22 @@ export function createWorld({
         setShore('sailing');
       }
       ship.teleport(isl.dockPoint, isl.dockHeading);
+      snapCamera();
+    },
+    jumpToSponsor(i: number) {
+      const sp = sponsors[i];
+      if (!sp) return;
+      if (shore !== 'sailing') {
+        crew.recall();
+        shoreIsland = -1;
+        setShore('sailing');
+      }
+      // just off the beach on the side the ship is on, bow toward the island
+      let dx = ship.position.x - sp.x, dz = ship.position.z - sp.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1) { dx = 0; dz = 1; } else { dx /= len; dz /= len; }
+      const d = sp.r * SHORE + 42;
+      ship.teleport(new THREE.Vector3(sp.x + dx * d, 0, sp.z + dz * d), Math.atan2(-dx, -dz));
       snapCamera();
     },
     nextIndex() {
@@ -495,6 +605,7 @@ export function createWorld({
     },
     destroy() {
       if (window.__stopIslandsWorld === api.destroy) window.__stopIslandsWorld = undefined;
+      destroyed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -510,7 +621,7 @@ export function createWorld({
   // Test hook for local development only.
   if (process.env.NODE_ENV !== 'production') {
     window.__islands = {
-      ship, islands, crew, shore: () => shore, jumpTo: api.jumpTo, scene, renderer, camera, ocean: ocean.mesh,
+      ship, islands, crew, sponsors: () => sponsorIslands, shore: () => shore, jumpTo: api.jumpTo, scene, renderer, camera, ocean: ocean.mesh,
       debug: () => ({ keys: [...keys], controls: { ...controls }, touch: { ...touch }, paused }),
       press: (key, down) => (down ? keys.add(key) : keys.delete(key)),
     };

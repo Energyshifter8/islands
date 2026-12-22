@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { IsletSpec, Project } from '@/types/portfolio';
+import type { IsletSpec } from '@/types/portfolio';
+import type { PlacedProject } from './layout';
 import { C } from './palette';
 import { part, toon, toonVertexColors, outline } from './toon';
 import { rng } from './util';
@@ -18,12 +19,14 @@ export const SITE_Y = ISLAND_TOP + TIER_H * 2;
 /** The sloping beach meets the water at this fraction of the island radius */
 export const SHORE = 1.2;
 
-const GRASS_TOPS = [0x8cc85e, 0x7fbd56, 0x98d06a];
-const GRASS_SIDE = 0x5d9a47;
+export const GRASS_TOPS = [0x8cc85e, 0x7fbd56, 0x98d06a];
+export const GRASS_SIDE = 0x5d9a47;
 
 export interface Island {
-  project: Project;
+  project: PlacedProject;
   index: number;
+  /** One cheap mesh drawn instead of the island when it is far away */
+  proxy: THREE.Mesh;
   group: THREE.Group;
   site: Construction;
   x: number;
@@ -75,10 +78,10 @@ export interface Islet {
   collideR: number;
 }
 
-type Wobble = [amount: number, p1: number, p2: number];
+export type Wobble = [amount: number, p1: number, p2: number];
 
 /** Make the round edge irregular; every level of one island uses the same shape. */
-function wobble(geo: THREE.BufferGeometry, [amt, p1, p2]: Wobble) {
+export function wobble(geo: THREE.BufferGeometry, [amt, p1, p2]: Wobble) {
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
@@ -91,7 +94,7 @@ function wobble(geo: THREE.BufferGeometry, [amt, p1, p2]: Wobble) {
 }
 
 /** Colour vertices by slope: flat parts get `top`, steep parts get `side`. */
-function colorBySlope(geo: THREE.BufferGeometry, topHex: number, sideHex: number) {
+export function colorBySlope(geo: THREE.BufferGeometry, topHex: number, sideHex: number) {
   const n = geo.attributes.normal as THREE.BufferAttribute;
   const top = new THREE.Color(topHex), side = new THREE.Color(sideHex), c = new THREE.Color();
   const colors = new Float32Array(n.count * 3);
@@ -104,7 +107,7 @@ function colorBySlope(geo: THREE.BufferGeometry, topHex: number, sideHex: number
 }
 
 /** One smooth, rounded grass level (a lathe: profile spun around the y axis). */
-function tier(radius: number, yBottom: number, yTop: number, topColor: number, w: Wobble, side = GRASS_SIDE): THREE.Mesh {
+export function tier(radius: number, yBottom: number, yTop: number, topColor: number, w: Wobble, side = GRASS_SIDE): THREE.Mesh {
   const round = Math.min(0.32, (yTop - yBottom) * 0.4);
   const pts = [
     new THREE.Vector2(radius * 1.03 + 0.05, yBottom),
@@ -126,7 +129,7 @@ function tier(radius: number, yBottom: number, yTop: number, topColor: number, w
 }
 
 /** Wide sandy beach sloping down into the water. */
-function beach(r: number, w: Wobble): THREE.Mesh {
+export function beach(r: number, w: Wobble): THREE.Mesh {
   const pts = [
     new THREE.Vector2(r * 1.45, -1.2),
     new THREE.Vector2(r * SHORE, 0),
@@ -141,7 +144,7 @@ function beach(r: number, w: Wobble): THREE.Mesh {
   return mesh;
 }
 
-function tree(rand: () => number): THREE.Group {
+export function tree(rand: () => number): THREE.Group {
   const g = new THREE.Group();
   const trunk = part(new THREE.CylinderGeometry(0.15, 0.22, 1, 6), C.trunk, { outline: 0.04 });
   trunk.position.y = 0.5;
@@ -162,13 +165,13 @@ function tree(rand: () => number): THREE.Group {
   return g;
 }
 
-function rock(rand: () => number): THREE.Mesh {
+export function rock(rand: () => number): THREE.Mesh {
   const m = part(new THREE.DodecahedronGeometry(0.4 + rand() * 0.45, 0), C.rock, { outline: 0.04 });
   m.rotation.set(rand() * 3, rand() * 3, rand() * 3);
   return m;
 }
 
-function lampPost(h: number): THREE.Group {
+export function lampPost(h: number): THREE.Group {
   const g = new THREE.Group();
   const pole = part(new THREE.CylinderGeometry(0.06, 0.08, h, 6), C.dark, { outline: 0.02 });
   pole.position.y = h / 2;
@@ -181,7 +184,7 @@ function lampPost(h: number): THREE.Group {
   return g;
 }
 
-function bush(rand: () => number): THREE.Group {
+export function bush(rand: () => number): THREE.Group {
   const g = new THREE.Group();
   const leaves = part(new THREE.IcosahedronGeometry(0.45 + rand() * 0.2, 0), C.leaf2, { outline: 0.03 });
   leaves.position.y = 0.35;
@@ -228,7 +231,7 @@ function fence(R: number, openAngle: number): THREE.Mesh {
 }
 
 /** Steps going down and outward from a level's edge at `edge` (local +x direction). */
-function stairs(edge: number, yTop: number, yLow: number): THREE.Group {
+export function stairs(edge: number, yTop: number, yLow: number): THREE.Group {
   const g = new THREE.Group();
   const n = 3, rise = (yTop - yLow) / n;
   for (let i = 0; i < n; i++) {
@@ -280,7 +283,7 @@ function pier(r: number): { group: THREE.Group; tip: number } {
   return { group: g, tip: start + len };
 }
 
-export function createIsland(project: Project, index: number): Island {
+export function createIsland(project: PlacedProject, index: number): Island {
   const rand = rng(1000 + index * 7919);
   const r = project.radius || 12;
   const [x, z] = project.position;
@@ -450,8 +453,9 @@ export function createIsland(project: Project, index: number): Island {
   const at = (rho: number, lam: number, y: number) => new THREE.Vector3(x + ca * rho - sa * lam, y, z + sa * rho + ca * lam);
   const moorRho = tip - 3;
   const deckTop = PIER_DECK + 0.09;
+  const proxy = createProxy(x, z, r, w, tops, project.accent, R1, R2, site.height);
   return {
-    project, index, group, site, x, z, r,
+    project, index, group, proxy, site, x, z, r,
     collideR: r * SHORE + 0.4,
     dockPoint: at(approach, 0, 0),
     dockHeading: Math.atan2(-ca, -sa),
@@ -484,4 +488,48 @@ export function createIslet([x, z, r]: IsletSpec, index: number): Islet {
   }
   mergeStatic(group);
   return { group, x, z, r, collideR: r * SHORE + 0.4 };
+}
+
+/**
+ * A far-away island in one draw call: beach, three flat-shaded levels and a block in the
+ * landmark's colour, all vertex-coloured. Shown between DETAIL_DISTANCE and DRAW_DISTANCE.
+ */
+function createProxy(
+  x: number, z: number, r: number, w: Wobble, tops: readonly number[],
+  accent: number, R1: number, R2: number, height: number,
+): THREE.Mesh {
+  const paint = (g: THREE.BufferGeometry, hex: number) => {
+    const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    return g;
+  };
+  const cyl = (rad: number, y0: number, y1: number, hex: number, wob: Wobble | null, seg = 18) => {
+    const g = new THREE.CylinderGeometry(rad, rad * 1.04, y1 - y0, seg, 1).toNonIndexed();
+    g.translate(0, (y0 + y1) / 2, 0);
+    if (wob) wobble(g, wob);
+    g.deleteAttribute('uv');
+    return paint(g, hex);
+  };
+  const sand = new THREE.CylinderGeometry(r * 1.02, r * 1.45, 1.6, 18, 1).toNonIndexed();
+  sand.translate(0, -0.44, 0);
+  wobble(sand, w);
+  sand.deleteAttribute('uv');
+  const y0 = ISLAND_TOP, y1 = y0 + TIER_H, y2 = y1 + TIER_H;
+  const block = new THREE.BoxGeometry(R2 * 0.75, height * 0.8, R2 * 0.75).toNonIndexed();
+  block.translate(0, y2 + height * 0.4, 0);
+  block.deleteAttribute('uv');
+  const geo = mergeGeometries([
+    paint(sand, C.sand),
+    cyl(r, 0.2, y0, tops[0], w),
+    cyl(R1, y0, y1, tops[1], w),
+    cyl(R2, y1, y2, tops[2], [0.03, w[1], w[2]]),
+    paint(block, accent),
+  ]);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, toonVertexColors());
+  mesh.position.set(x, 0, z);
+  mesh.visible = false;
+  mesh.raycast = () => {};
+  return mesh;
 }

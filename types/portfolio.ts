@@ -14,6 +14,8 @@ export interface Profile {
   name: string;
   tagline: string;
   github: string;
+  /** Id of the project whose island is "my island" (the "My island" button and the start). Default: the first project. */
+  home?: string;
 }
 
 export interface Project {
@@ -28,8 +30,11 @@ export interface Project {
   building: BuildingType;
   /** Building colour as a hex number, e.g. 0xe2613f */
   accent: number;
-  /** [x, z] on the sea; north is negative z */
-  position: [x: number, z: number];
+  /**
+   * Optional fixed spot [x, z] on the sea (north is negative z). Leave it out:
+   * the island is then placed automatically, from its id, on the ring around the sponsor island.
+   */
+  position?: [x: number, z: number];
   radius: number;
   /** Optional look for the whole island: 'sakura' = pink grass, blossom trees, petals, pond and gate */
   theme?: 'sakura';

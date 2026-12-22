@@ -4,6 +4,7 @@ import { part, outline, toon, toonVertexColors } from './toon';
 import { angleDiff, clamp } from './util';
 import { createWake } from './wake';
 import { mergeStatic } from './merge';
+import { WORLD_RADIUS } from '@/config/world';
 
 // ── size ─────────────────────────────────────────────────────────
 // The ship is about 2.5x the old motorboat. Forward is +z, the waterline is y = 0.
@@ -31,16 +32,17 @@ export const PLANK_STEP = new THREE.Vector3(-(W - 0.55), DECK_Y, 0);
 const HULL_R = 1.9;
 const HULL_SAMPLES = [-2.4, 0, 2.6];
 
-// ── handling (heavier and faster than the old boat) ──────────────
-const THRUST = 11;          // forward acceleration (units/s²)
-const REVERSE = 4;
-const BOOST_THRUST = 17;
-const DRAG = 0.45;          // top speed ≈ THRUST / DRAG ≈ 24
+// ── handling (tuned for the 3x world: quick to cruise, Space to boost) ──
+const THRUST = 16;          // forward acceleration (units/s²)
+const REVERSE = 5;
+const BOOST_THRUST = 31;
+const DRAG = 0.45;          // top speed ≈ THRUST / DRAG ≈ 36, ≈ 69 while boosting
+const BOOST_DRAIN = 0.22;   // the tank lasts ~4.5 s…
+const BOOST_REFILL = 0.13;  // …and refills in ~8 s
 const GRIP = 1.4;           // how fast sideways sliding dies out (lower = more drift)
 const TURN = 0.85;          // max turn rate at speed (rad/s)
 const TURN_RESPONSE = 2.4;  // how quickly the helm answers
 export const TOP_SPEED = THRUST / DRAG;
-export const WORLD_RADIUS = 245;
 export const KNOTS = 0.7;   // display factor: units/s → knots
 
 // ── colours: warm wood, cream, one red accent ────────────────────
@@ -579,7 +581,7 @@ export function createShip(scene: THREE.Scene): Ship {
 
     // Boost tank drains while used, refills slowly.
     const boosting = c.boost && c.throttle > 0 && boost > 0.02;
-    boost = clamp(boost + (boosting ? -0.4 : 0.16) * dt, 0, 1);
+    boost = clamp(boost + (boosting ? -BOOST_DRAIN : BOOST_REFILL) * dt, 0, 1);
 
     const thrust = c.throttle > 0 ? c.throttle * (boosting ? BOOST_THRUST : THRUST) : c.throttle * REVERSE;
     fwd += (thrust - fwd * DRAG) * dt;

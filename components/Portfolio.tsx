@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { World } from '@/game/world';
 import type { TouchInput } from '@/game/util';
 import type { ShoreInfo, Telemetry } from '@/game/world';
-import { profile, projects, islets } from '@/data/portfolio';
+import dynamic from 'next/dynamic';
+import { profile, projects as projectData } from '@/data/portfolio';
+import { sponsors as sponsorData } from '@/config/sponsor';
+import { layoutWorld } from '@/game/layout';
 import Hud from './Hud';
 import Intro from './Intro';
 import ProjectCard from './ProjectCard';
@@ -13,6 +16,13 @@ import Joystick from './Joystick';
 import Loader from './Loader';
 import Instruments from './Instruments';
 import { btn, panel } from './styles';
+
+// Sponsor card: its code loads the first time the ship sails up to a sponsor island.
+const SponsorCard = dynamic(() => import('./SponsorCard'));
+
+// Where every island goes (deterministic, from the ids; sizes in config/world.ts).
+const layout = layoutWorld(projectData, sponsorData, profile.home);
+const { projects, islets, sponsors, home } = layout;
 
 const STORE = 'energyshifter-built';
 
@@ -44,9 +54,16 @@ export default function Portfolio() {
   const [loading, setLoading] = useState(true);
   const [touch, setTouch] = useState(false);
   const [shore, setShore] = useState<ShoreInfo>({ state: 'sailing', canGoAshore: false });
+  const [nearSponsor, setNearSponsor] = useState(-1);
+  const [sponsorShown, setSponsorShown] = useState(-1); // keeps the card mounted while it slides out
 
   const jumpTo = useCallback((i: number) => {
     worldRef.current?.jumpTo(i);
+    setListOpen(false);
+    setIntroOpen(false);
+  }, []);
+  const jumpToSponsor = useCallback((i: number) => {
+    worldRef.current?.jumpToSponsor(i);
     setListOpen(false);
     setIntroOpen(false);
   }, []);
@@ -67,6 +84,8 @@ export default function Portfolio() {
         signEls: signRefs.current,
         projects,
         islets,
+        sponsors,
+        home,
         touch: touchInput.current,
         built: saved,
         onActive: (i: number) => {
@@ -82,6 +101,11 @@ export default function Portfolio() {
           }),
         onFirstMove: () => setIntroOpen(false),
         onJumpRequest: jumpTo,
+        onSponsorJumpRequest: jumpToSponsor,
+        onSponsor: (i: number) => {
+          setNearSponsor(i);
+          if (i >= 0) setSponsorShown(i);
+        },
         onTelemetry: (tel: Telemetry) => telemetryListener.current?.(tel),
         onReady: () => setTimeout(() => setLoading(false), 300),
         onShore: setShore,
@@ -92,7 +116,7 @@ export default function Portfolio() {
       worldRef.current?.destroy();
       worldRef.current = null;
     };
-  }, [jumpTo]);
+  }, [jumpTo, jumpToSponsor]);
 
   useEffect(() => {
     worldRef.current?.setPaused(listOpen);
@@ -170,7 +194,21 @@ export default function Portfolio() {
       >
         <canvas ref={minimapRef} aria-label="Map: click an island to sail there" className="block size-40 max-md:size-28" />
         <span className="text-[11px] font-semibold opacity-75 max-md:hidden">Map · click to jump</span>
+        <div className="mt-1 flex w-full flex-col gap-1 max-md:mt-0.5">
+          <button type="button" className={mapBtn} onClick={() => jumpTo(home)}>
+            <span aria-hidden="true">⌂</span> My island
+          </button>
+          {sponsors.length > 0 && (
+            <button type="button" className={mapBtn} onClick={() => jumpToSponsor(0)}>
+              <span aria-hidden="true" style={{ color: sponsors[0].sponsor.colors.primary }}>★</span> Sponsor
+            </button>
+          )}
+        </div>
       </div>
+
+      {sponsorShown >= 0 && (
+        <SponsorCard sponsor={sponsors[sponsorShown].sponsor} open={nearSponsor >= 0} touch={touch} />
+      )}
 
       {!touch && (
         <p
@@ -211,6 +249,10 @@ export default function Portfolio() {
     </>
   );
 }
+
+const mapBtn =
+  'flex w-full cursor-pointer items-center justify-center gap-1 rounded-full border-[1.5px] border-ink bg-paper px-2 py-[3px] text-xs font-semibold ' +
+  'shadow-hard-xs hover:bg-white active:translate-y-px focus-visible:outline-2 focus-visible:outline-hazard max-md:px-1 max-md:text-[11px]';
 
 function Kbd({ children }: { children: string }) {
   return (
